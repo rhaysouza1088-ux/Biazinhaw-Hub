@@ -1,0 +1,478 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local pg = player:WaitForChild("PlayerGui")
+
+local old = pg:FindFirstChild("Biazinhaw")
+if old then old:Destroy() end
+
+-- CONFIGURAÇÕES
+local ESP_RATO = true
+local ESP_CHAVES = true
+local INSTANT_SEARCH = true
+local NOCLIP = false
+local INFINITE_JUMP = false
+local SPEED = 16
+
+local ROSA = Color3.fromRGB(255, 70, 170)
+local ROSA_CLARO = Color3.fromRGB(255, 150, 210)
+local FUNDO = Color3.fromRGB(35, 20, 35)
+local BOTAO = Color3.fromRGB(65, 35, 60)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "Biazinhaw"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = pg
+
+-- PAINEL RESPONSIVO
+local painel = Instance.new("Frame")
+painel.Name = "Painel"
+painel.Size = UDim2.fromOffset(310, 440)
+painel.AnchorPoint = Vector2.new(0.5, 0.5)
+painel.Position = UDim2.fromScale(0.5, 0.5)
+painel.BackgroundColor3 = FUNDO
+painel.BorderSizePixel = 0
+painel.ClipsDescendants = true
+painel.Parent = gui
+
+Instance.new("UICorner", painel).CornerRadius = UDim.new(0, 14)
+
+local borda = Instance.new("UIStroke")
+borda.Color = ROSA
+borda.Thickness = 2
+borda.Parent = painel
+
+local escala = Instance.new("UIScale")
+escala.Parent = painel
+
+local function ajustarTela()
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+
+    local v = camera.ViewportSize
+    escala.Scale = math.min(
+        1,
+        (v.X - 20) / 310,
+        (v.Y - 30) / 440
+    )
+end
+
+ajustarTela()
+
+local cameraAtual = workspace.CurrentCamera
+if cameraAtual then
+    cameraAtual:GetPropertyChangedSignal("ViewportSize"):Connect(ajustarTela)
+end
+
+workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function()
+    cameraAtual = workspace.CurrentCamera
+    if cameraAtual then
+        cameraAtual:GetPropertyChangedSignal("ViewportSize"):Connect(ajustarTela)
+        ajustarTela()
+    end
+end)
+
+-- CABEÇALHO
+local topo = Instance.new("Frame")
+topo.Size = UDim2.new(1, 0, 0, 54)
+topo.BackgroundColor3 = Color3.fromRGB(100, 35, 75)
+topo.BorderSizePixel = 0
+topo.Active = true
+topo.Parent = painel
+
+local titulo = Instance.new("TextLabel")
+titulo.Size = UDim2.new(1, -65, 1, 0)
+titulo.Position = UDim2.fromOffset(14, 0)
+titulo.BackgroundTransparency = 1
+titulo.Text = "♡ Biazinhaw Mobile"
+titulo.TextColor3 = Color3.new(1, 1, 1)
+titulo.Font = Enum.Font.GothamBold
+titulo.TextSize = 17
+titulo.TextXAlignment = Enum.TextXAlignment.Left
+titulo.Parent = topo
+
+local minimizar = Instance.new("TextButton")
+minimizar.Size = UDim2.fromOffset(42, 38)
+minimizar.Position = UDim2.new(1, -49, 0, 8)
+minimizar.BackgroundColor3 = ROSA
+minimizar.Text = "—"
+minimizar.TextColor3 = Color3.new(1, 1, 1)
+minimizar.Font = Enum.Font.GothamBold
+minimizar.TextSize = 22
+minimizar.Parent = topo
+Instance.new("UICorner", minimizar).CornerRadius = UDim.new(0, 8)
+
+-- ARRASTAR COM DEDO OU MOUSE
+local arrastando = false
+local inicio
+local posicaoInicial
+local inputArraste
+
+topo.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch
+        or input.UserInputType == Enum.UserInputType.MouseButton1 then
+
+        arrastando = true
+        inicio = input.Position
+        posicaoInicial = painel.Position
+        inputArraste = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if not arrastando then return end
+
+    if input == inputArraste or
+        input.UserInputType == Enum.UserInputType.Touch or
+        input.UserInputType == Enum.UserInputType.MouseMovement then
+
+        local delta = input.Position - inicio
+        painel.Position = UDim2.new(
+            posicaoInicial.X.Scale,
+            posicaoInicial.X.Offset + delta.X,
+            posicaoInicial.Y.Scale,
+            posicaoInicial.Y.Offset + delta.Y
+        )
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input == inputArraste or
+        input.UserInputType == Enum.UserInputType.MouseButton1 then
+        arrastando = false
+        inputArraste = nil
+    end
+end)
+
+-- CONTEÚDO COM ROLAGEM
+local conteudo = Instance.new("ScrollingFrame")
+conteudo.Position = UDim2.fromOffset(12, 64)
+conteudo.Size = UDim2.new(1, -24, 1, -76)
+conteudo.BackgroundTransparency = 1
+conteudo.BorderSizePixel = 0
+conteudo.ScrollBarThickness = 6
+conteudo.ScrollBarImageColor3 = ROSA
+conteudo.AutomaticCanvasSize = Enum.AutomaticSize.Y
+conteudo.CanvasSize = UDim2.new(0, 0, 0, 0)
+conteudo.ScrollingDirection = Enum.ScrollingDirection.Y
+conteudo.Parent = painel
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 9)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = conteudo
+
+local function criarToggle(nome, descricao, inicial, ordem, callback)
+    local botao = Instance.new("TextButton")
+    botao.Size = UDim2.new(1, -5, 0, 57)
+    botao.BackgroundColor3 = BOTAO
+    botao.BorderSizePixel = 0
+    botao.Text = ""
+    botao.LayoutOrder = ordem
+    botao.Parent = conteudo
+    Instance.new("UICorner", botao).CornerRadius = UDim.new(0, 10)
+
+    local nomeLabel = Instance.new("TextLabel")
+    nomeLabel.Position = UDim2.fromOffset(12, 6)
+    nomeLabel.Size = UDim2.new(1, -85, 0, 23)
+    nomeLabel.BackgroundTransparency = 1
+    nomeLabel.Text = nome
+    nomeLabel.TextColor3 = Color3.new(1, 1, 1)
+    nomeLabel.Font = Enum.Font.GothamBold
+    nomeLabel.TextSize = 14
+    nomeLabel.TextXAlignment = Enum.TextXAlignment.Left
+    nomeLabel.Parent = botao
+
+    local desc = Instance.new("TextLabel")
+    desc.Position = UDim2.fromOffset(12, 31)
+    desc.Size = UDim2.new(1, -85, 0, 17)
+    desc.BackgroundTransparency = 1
+    desc.Text = descricao
+    desc.TextColor3 = ROSA_CLARO
+    desc.Font = Enum.Font.Gotham
+    desc.TextSize = 10
+    desc.TextXAlignment = Enum.TextXAlignment.Left
+    desc.Parent = botao
+
+    local estado = Instance.new("TextLabel")
+    estado.Size = UDim2.fromOffset(48, 28)
+    estado.Position = UDim2.new(1, -59, 0.5, -14)
+    estado.BackgroundColor3 = inicial and ROSA or Color3.fromRGB(75, 65, 75)
+    estado.Text = inicial and "ON" or "OFF"
+    estado.TextColor3 = Color3.new(1, 1, 1)
+    estado.Font = Enum.Font.GothamBold
+    estado.TextSize = 12
+    estado.Parent = botao
+    Instance.new("UICorner", estado).CornerRadius = UDim.new(0, 7)
+
+    local ativo = inicial
+
+    botao.Activated:Connect(function()
+        ativo = not ativo
+        estado.Text = ativo and "ON" or "OFF"
+        estado.BackgroundColor3 = ativo and ROSA or Color3.fromRGB(75, 65, 75)
+        callback(ativo)
+    end)
+end
+
+-- VELOCIDADE
+local velocidade = Instance.new("Frame")
+velocidade.Size = UDim2.new(1, -5, 0, 62)
+velocidade.BackgroundColor3 = BOTAO
+velocidade.BorderSizePixel = 0
+velocidade.LayoutOrder = 3
+velocidade.Parent = conteudo
+Instance.new("UICorner", velocidade).CornerRadius = UDim.new(0, 10)
+
+local speedTitulo = Instance.new("TextLabel")
+speedTitulo.Position = UDim2.fromOffset(12, 0)
+speedTitulo.Size = UDim2.new(0.4, 0, 1, 0)
+speedTitulo.BackgroundTransparency = 1
+speedTitulo.Text = "Velocidade"
+speedTitulo.TextColor3 = Color3.new(1, 1, 1)
+speedTitulo.Font = Enum.Font.GothamBold
+speedTitulo.TextSize = 13
+speedTitulo.TextXAlignment = Enum.TextXAlignment.Left
+speedTitulo.Parent = velocidade
+
+local speedValor = Instance.new("TextLabel")
+speedValor.Position = UDim2.new(0.42, 0, 0, 0)
+speedValor.Size = UDim2.fromOffset(48, 62)
+speedValor.BackgroundTransparency = 1
+speedValor.Text = tostring(SPEED)
+speedValor.TextColor3 = ROSA_CLARO
+speedValor.Font = Enum.Font.GothamBold
+speedValor.TextSize = 15
+speedValor.Parent = velocidade
+
+local function aplicarVelocidade()
+    local char = player.Character
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    if humanoid then
+        humanoid.WalkSpeed = SPEED
+    end
+    speedValor.Text = tostring(SPEED)
+end
+
+local function criarControle(texto, posicao, callback)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(42, 42)
+    b.Position = posicao
+    b.BackgroundColor3 = ROSA
+    b.Text = texto
+    b.TextColor3 = Color3.new(1, 1, 1)
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 22
+    b.Parent = velocidade
+    Instance.new("UICorner", b).CornerRadius = UDim.new(0, 9)
+    b.Activated:Connect(callback)
+end
+
+criarControle("−", UDim2.new(1, -100, 0, 10), function()
+    SPEED = math.max(0, SPEED - 2)
+    aplicarVelocidade()
+end)
+
+criarControle("+", UDim2.new(1, -51, 0, 10), function()
+    SPEED = math.min(250, SPEED + 2)
+    aplicarVelocidade()
+end)
+
+-- MINIMIZAR
+local minimizado = false
+minimizar.Activated:Connect(function()
+    minimizado = not minimizado
+    conteudo.Visible = not minimizado
+    painel.Size = minimizado
+        and UDim2.fromOffset(310, 54)
+        or UDim2.fromOffset(310, 440)
+    minimizar.Text = minimizado and "+" or "—"
+    ajustarTela()
+end)
+
+-- ESTADOS E RECURSOS VISUAIS
+local locais = {}
+local ratoAtual
+local ratoHighlight
+local ratoBillboard
+local ratoLabel
+
+local function destacar(obj, nome, cor, contorno)
+    local h = Instance.new("Highlight")
+    h.Name = nome
+    h.Adornee = obj
+    h.FillColor = cor
+    h.OutlineColor = contorno
+    h.FillTransparency = 0.65
+    h.OutlineTransparency = 0
+    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    h.Parent = gui
+    return h
+end
+
+local function limparRato()
+    if ratoHighlight then ratoHighlight:Destroy() end
+    if ratoBillboard then ratoBillboard:Destroy() end
+    ratoAtual = nil
+    ratoHighlight = nil
+    ratoBillboard = nil
+    ratoLabel = nil
+end
+
+local function procurarRato()
+    if not ESP_RATO then
+        limparRato()
+        return
+    end
+
+    local rato = workspace:FindFirstChild("Mickey", true)
+
+    if rato and rato:IsA("Model") and rato ~= ratoAtual then
+        limparRato()
+        ratoAtual = rato
+
+        ratoHighlight = destacar(
+            rato, "RatoVermelho",
+            Color3.fromRGB(255, 0, 0),
+            Color3.fromRGB(255, 220, 0)
+        )
+
+        ratoBillboard = Instance.new("BillboardGui")
+        ratoBillboard.Name = "RatoDistancia"
+        ratoBillboard.Size = UDim2.fromOffset(180, 35)
+        ratoBillboard.StudsOffset = Vector3.new(0, 5, 0)
+        ratoBillboard.AlwaysOnTop = true
+        ratoBillboard.Adornee = rato.PrimaryPart
+            or rato:FindFirstChildWhichIsA("BasePart")
+        ratoBillboard.Parent = gui
+
+        ratoLabel = Instance.new("TextLabel")
+        ratoLabel.Size = UDim2.fromScale(1, 1)
+        ratoLabel.BackgroundTransparency = 1
+        ratoLabel.TextColor3 = Color3.new(1, 0.2, 0.2)
+        ratoLabel.TextStrokeTransparency = 0
+        ratoLabel.TextScaled = true
+        ratoLabel.Parent = ratoBillboard
+    end
+end
+
+local function procurarLocais()
+    if not ESP_CHAVES then
+        for _, h in pairs(locais) do
+            h:Destroy()
+        end
+        table.clear(locais)
+        return
+    end
+
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj.Name == "KeysPickup" and obj:IsA("Sound") then
+            local parent = obj.Parent
+            if parent and not locais[parent] then
+                local model = parent:IsA("Model")
+                    and parent
+                    or parent:FindFirstAncestorOfClass("Model")
+
+                if model then
+                    locais[parent] = destacar(
+                        model,
+                        "LocalChaveESP",
+                        Color3.fromRGB(255, 220, 0),
+                        Color3.fromRGB(255, 255, 120)
+                    )
+                end
+            end
+        end
+    end
+end
+
+local function acelerarPesquisa()
+    if not INSTANT_SEARCH then return end
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("ProximityPrompt")
+            and obj.ActionText == "Search" then
+            obj.HoldDuration = 0
+        end
+    end
+end
+
+workspace.DescendantAdded:Connect(function(obj)
+    if obj:IsA("ProximityPrompt") then
+        task.defer(function()
+            if obj.Parent and INSTANT_SEARCH
+                and obj.ActionText == "Search" then
+                obj.HoldDuration = 0
+            end
+        end)
+    end
+end)
+
+-- FUNÇÕES
+criarToggle("ESP do Rato", "Rato vermelho com distância", true, 1, function(v)
+    ESP_RATO = v
+    if not v then limparRato() end
+end)
+
+criarToggle("ESP dos Locais", "Locais de busca amarelos", true, 2, function(v)
+    ESP_CHAVES = v
+    if not v then procurarLocais() end
+end)
+
+criarToggle("Pesquisa Instantânea", "Pesquisa sem espera", true, 4, function(v)
+    INSTANT_SEARCH = v
+    if v then acelerarPesquisa() end
+end)
+
+criarToggle("Noclip", "Atravessar objetos", false, 5, function(v)
+    NOCLIP = v
+end)
+
+criarToggle("Pulo Infinito", "Pular repetidamente no ar", false, 6, function(v)
+    INFINITE_JUMP = v
+end)
+
+RunService.Stepped:Connect(function()
+    if not NOCLIP then return end
+    local char = player.Character
+    if char then
+        for _, parte in ipairs(char:GetDescendants()) do
+            if parte:IsA("BasePart") then
+                parte.CanCollide = false
+            end
+        end
+    end
+end)
+
+UserInputService.JumpRequest:Connect(function()
+    if not INFINITE_JUMP then return end
+    local char = player.Character
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    if humanoid then
+        humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+end)
+
+local contador = 0
+RunService.Heartbeat:Connect(function(dt)
+    contador += dt
+    if contador < 1 then return end
+    contador = 0
+
+    procurarRato()
+    procurarLocais()
+    acelerarPesquisa()
+
+    if ratoAtual and ratoAtual.Parent and ratoLabel then
+        local hrp = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+        local alvo = ratoAtual.PrimaryPart or ratoAtual:FindFirstChildWhichIsA("BasePart")
+        if hrp and alvo then
+            ratoLabel.Text = "RATO | " ..
+                math.floor((hrp.Position - alvo.Position).Magnitude) .. " studs"
+        end
+    end
+end)
+
+print("BIAZINHAW MOBILE CARREGADO!")
