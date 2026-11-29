@@ -1,0 +1,2115 @@
+
+--[[
+    PRINCESINHAW LINDA 💗
+    WORLD 2 - AUTO FARM + TELEPORTE SEQUENCIAL
+
+    CORREÇÃO:
+    - Ao morrer durante o teleporte, reinicia na FASE 1, PONTO 1.
+    - Após renascer, percorre novamente todas as dez fases.
+    - Não pula fases nem ignora a espera pelos inimigos.
+    - Só avança após detectar e derrotar os inimigos.
+    - Botão chama teleportAllRoutes por uma função intermediária.
+
+    ALTERAÇÕES:
+    - Introdução rosa removida.
+    - Hub abre diretamente na interface COMBAT.
+    - Paleta de cores corrigida.
+
+    MANTIDO:
+    - Dez rotas originais.
+    - Fases 1 a 4: inimigos derrotados + 3 segundos.
+    - Fase 5: espera fixa de 35 segundos.
+    - Fases 6 a 10: inimigos derrotados + 3 segundos.
+    - Sem retorno automático ao Lobby.
+    - Auto Farm World 2 e demais funções preservados.
+]]
+
+-- =========================================================
+-- SERVIÇOS
+-- =========================================================
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local CollectionService = game:GetService("CollectionService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- =========================================================
+-- PALETA DE CORES
+-- =========================================================
+
+local PINK = Color3.fromRGB(255,70,160)
+local LIGHT_PINK = Color3.fromRGB(255,180,220)
+local WHITE = Color3.fromRGB(255,255,255)
+local BLACK = Color3.fromRGB(0,0,0)
+local DARK = Color3.fromRGB(35,10,27)
+local PANEL = Color3.fromRGB(65,20,48)
+local MUTED = Color3.fromRGB(100,65,85)
+
+-- =========================================================
+-- MÚSICA DO HUB
+-- =========================================================
+
+local oldMusic = SoundService:FindFirstChild("PrincesinhawHubMusic")
+
+if oldMusic then
+    oldMusic:Stop()
+    oldMusic:Destroy()
+end
+
+local hubMusic = Instance.new("Sound")
+hubMusic.Name = "PrincesinhawHubMusic"
+hubMusic.SoundId = "rbxassetid://1848354536"
+hubMusic.Volume = 0.35
+hubMusic.Looped = true
+hubMusic.Parent = SoundService
+
+pcall(function()
+    hubMusic:Play()
+end)
+
+-- =========================================================
+-- ROTAS DE TELEPORTE
+-- =========================================================
+
+local ROUTES = {
+    [1] = {
+        {-12999.818,154.160,-1535.344},
+        {-13000.072,154.160,-1546.432},
+        {-13000.383,154.160,-1561.128},
+        {-13000.512,154.160,-1567.601},
+        {-13001.590,154.160,-1538.960},
+        {-13001.641,154.160,-1553.953},
+        {-13001.676,154.160,-1564.038},
+    },
+    [2] = {
+        {-12999.393,154.160,-1681.545},
+        {-12999.500,154.175,-1688.718},
+        {-12999.807,154.160,-1701.882},
+        {-13002.029,154.160,-1677.402},
+        {-13002.129,154.160,-1688.054},
+        {-13002.149,154.160,-1690.591},
+    },
+    [3] = {
+        {-12987.958,154.160,-1817.932},
+        {-12998.222,154.123,-1818.159},
+        {-13004.642,154.190,-1818.334},
+    },
+    [4] = {
+        {-13002.426,154.160,-1954.299},
+        {-13002.396,154.160,-1956.597},
+        {-13002.316,154.160,-1962.698},
+    },
+    [5] = {
+        {-13000.770,154.160,-2081.452},
+        {-13000.717,154.160,-2085.497},
+        {-13000.645,154.160,-2091.052},
+    },
+    [6] = {
+        {-12996.392,154.160,-2211.065},
+        {-13001.203,154.160,-2211.152},
+        {-13001.173,154.160,-2215.890},
+    },
+    [7] = {
+        {-12999.193,154.160,-2338.160},
+        {-12999.192,154.160,-2347.762},
+    },
+    [8] = {
+        {-12999.192,154.160,-2464.386},
+        {-12999.044,154.145,-2472.098},
+        {-12998.994,154.182,-2476.129},
+    },
+    [9] = {
+        {-12999.396,154.160,-2598.620},
+        {-12999.426,154.160,-2603.604},
+        {-12999.466,154.160,-2610.550},
+    },
+    [10] = {
+        {-13000.678,154.160,-2745.743},
+        {-13000.697,154.160,-2759.891},
+        {-13000.707,154.515,-2774.202},
+    }
+}
+
+-- =========================================================
+-- CONTROLE DO TELEPORTE SEQUENCIAL
+-- =========================================================
+
+local routeToken = 0
+local routeRunning = false
+
+local currentRoutePhase = 1
+local currentRoutePoint = 1
+
+local routeDeathPending = false
+local routeDeathSerial = 0
+local routeDeathConnection = nil
+
+local ROUTE_NORMAL_WAIT = 3
+local ROUTE_PHASE5_WAIT = 35
+
+local waitForRoutePhaseEnemies
+local teleportAllRoutes
+
+local function routeLog(message)
+    print("💗 [TELEPORTE] "..tostring(message))
+end
+
+local function watchRouteCharacter(character,humanoid)
+    if routeDeathConnection then
+        routeDeathConnection:Disconnect()
+        routeDeathConnection = nil
+    end
+
+    humanoid = humanoid
+        or character:FindFirstChildOfClass("Humanoid")
+
+    if not humanoid then
+        return
+    end
+
+    if humanoid.Health<=0 and routeRunning then
+        routeDeathSerial += 1
+        routeDeathPending = true
+    end
+
+    routeDeathConnection = humanoid.Died:Connect(function()
+        if routeRunning then
+            routeDeathSerial += 1
+            routeDeathPending = true
+
+            routeLog(
+                "Morte detectada! A sequência será reiniciada na fase 1."
+            )
+        end
+    end)
+end
+
+local function waitRouteDelay(duration,token)
+    local startedAt = os.clock()
+
+    while token == routeToken and not routeDeathPending do
+        local elapsed = os.clock()-startedAt
+
+        if elapsed >= duration then
+            return true
+        end
+
+        task.wait(math.min(0.1,duration-elapsed))
+    end
+
+    return false
+end
+
+-- =========================================================
+-- PERSONAGEM / RENASCIMENTO
+-- =========================================================
+
+local function waitForAliveRouteCharacter(token)
+    while token == routeToken do
+        local character = player.Character
+
+        local humanoid = character
+            and character:FindFirstChildOfClass("Humanoid")
+
+        local root = character
+            and character:FindFirstChild("HumanoidRootPart")
+
+        if humanoid and humanoid.Health>0 and root then
+            return character,humanoid,root
+        end
+
+        task.wait(0.25)
+    end
+
+    return nil
+end
+
+local function stopRouteTeleport()
+    if not routeRunning then
+        routeLog("O teleporte já está parado.")
+        return
+    end
+
+    routeToken += 1
+    routeRunning = false
+    routeDeathPending = false
+
+    routeLog(
+        "Teleporte interrompido. Progresso preservado: fase "
+        ..currentRoutePhase.." | ponto "..currentRoutePoint
+    )
+end
+
+-- =========================================================
+-- CONFIGURAÇÕES WORLD 2
+-- =========================================================
+
+local WORLD2_INITIAL_DURATION = 1.5
+local WORLD2_MOVE_DURATION = 1
+local WORLD2_PAUSE_DURATION = 2
+local DEFEAT_PAUSE_DURATION = 2
+
+local WORLD2_LINE_LEFT_OFFSET = 8
+local DODGE_SCAN_DISTANCE = 150
+
+local ENEMY_SCAN_INTERVAL = 0.5
+local ENEMY_REMOVE_GRACE = 0.65
+
+local WORLD2_WALL_CHECK_DISTANCE = 5
+local WORLD2_WALL_CHECK_HEIGHTS = {0.5,1.5,2.5}
+
+local WORLD2_CENTER_X = -13029.51
+local WORLD2_CENTER_Z = -1419.94
+
+local WORLD2_SCAN_A = Vector3.new(-12991.54,154.16,-1568.47)
+local WORLD2_SCAN_B = Vector3.new(-12997.94,166.16,-1387.66)
+
+local WORLD2_LINE_DIRECTION =
+    Vector3.new(0.0353,0,-0.9994).Unit
+
+local forwardDirection,currentCharacter,laneOrigin
+local primaryLineLocked = false
+local primaryLineOrigin,primaryLineDirection,primaryLineRight
+
+local world2StartupActive = false
+local world2StartupDone = false
+local world2StartupStartedAt = nil
+local world2BackwardDirection,world2LeftDirection
+local world2OriginalForward,world2OriginalAutoRotate
+local world2Character
+
+local world2WaitingForRespawn = false
+
+local world2CycleStartedAt = 0
+local world2PausePosition = nil
+local world2PauseCycle = nil
+
+local camera = workspace.CurrentCamera
+local world2CameraActive = false
+local savedCameraType,savedCameraSubject,savedCameraCFrame
+
+local WORLD2_CAMERA_DISTANCE = 16
+local WORLD2_CAMERA_HEIGHT = 6
+local WORLD2_CAMERA_LOOK_AHEAD = 8
+
+local defeatPauseUntil = 0
+local trackedPhaseEnemies = {}
+local phaseEnemySeen = false
+local lastEnemyScan = 0
+
+local originalCollisions,noclipCharacter = {},nil
+
+local restoreWorld2Camera
+
+local world2StatusLabel
+local world2CurrentStatus = "Auto Farm desligado"
+local world2WallBlocked = false
+
+local states = {
+    Noclip = false,
+    AutoFarmWorld2 = false,
+}
+
+local function setWorld2Status(message,color)
+    world2CurrentStatus = message
+
+    if world2StatusLabel and world2StatusLabel.Parent then
+        world2StatusLabel.Text = "💗 AUTO FARM: "..message
+        world2StatusLabel.TextColor3 =
+            color or Color3.fromRGB(255,190,220)
+    end
+end
+
+-- =========================================================
+-- LIMPAR HUBS ANTIGOS
+-- =========================================================
+
+for _,name in ipairs({
+    "PinkOuroHub",
+    "PrincesinhawHub",
+    "PrincesinhawLinda",
+    "PrincesinhawIntro"
+}) do
+    local old = playerGui:FindFirstChild(name)
+
+    if old then
+        old:Destroy()
+    end
+end
+
+pcall(function()
+    RunService:UnbindFromRenderStep("PrincesinhawWorld2Move")
+end)
+
+-- =========================================================
+-- FUNÇÕES VISUAIS
+-- =========================================================
+
+local function corner(obj,radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0,radius)
+    c.Parent = obj
+end
+
+local function stroke(obj,color,thickness)
+    local s = Instance.new("UIStroke")
+    s.Color = color
+    s.Thickness = thickness
+    s.Parent = obj
+end
+
+local function chrome(obj)
+    local g = Instance.new("UIGradient")
+
+    g.Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0,Color3.fromRGB(110,0,60)),
+        ColorSequenceKeypoint.new(0.3,PINK),
+        ColorSequenceKeypoint.new(0.5,WHITE),
+        ColorSequenceKeypoint.new(0.7,LIGHT_PINK),
+        ColorSequenceKeypoint.new(1,Color3.fromRGB(110,0,60))
+    })
+
+    g.Rotation = 35
+    g.Parent = obj
+end
+
+-- INTRODUÇÃO REMOVIDA.
+-- O hub agora abre diretamente na interface principal.
+
+-- =========================================================
+-- GUI PRINCIPAL
+-- =========================================================
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "PrincesinhawLinda"
+gui.ResetOnSpawn = false
+gui.Parent = playerGui
+
+local main = Instance.new("Frame")
+main.Name = "Main"
+main.Size = UDim2.fromOffset(360,490)
+main.Position = UDim2.new(0.5,-180,0.5,-245)
+main.BackgroundColor3 = DARK
+main.BorderSizePixel = 0
+main.ClipsDescendants = true
+main.Parent = gui
+corner(main,14)
+stroke(main,PINK,2.5)
+
+local header = Instance.new("Frame")
+header.Size = UDim2.new(1,0,0,55)
+header.BackgroundColor3 = PINK
+header.BorderSizePixel = 0
+header.ZIndex = 2
+header.Parent = main
+corner(header,14)
+chrome(header)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1,-145,1,0)
+title.Position = UDim2.fromOffset(12,0)
+title.BackgroundTransparency = 1
+title.Text = "💗 PRINCESINHAW LINDA"
+title.TextColor3 = WHITE
+title.TextStrokeColor3 = BLACK
+title.TextStrokeTransparency = 0.5
+title.TextSize = 16
+title.Font = Enum.Font.GothamBold
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.ZIndex = 3
+title.Parent = header
+
+local function headerButton(text,x)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(30,30)
+    b.Position = UDim2.new(1,x,0,12)
+    b.Text = text
+    b.TextColor3 = WHITE
+    b.TextSize = 18
+    b.Font = Enum.Font.GothamBold
+    b.BackgroundColor3 = DARK
+    b.BorderSizePixel = 0
+    b.ZIndex = 4
+    b.Parent = header
+    corner(b,8)
+    return b
+end
+
+local smallerButton = headerButton("−",-112)
+local biggerButton = headerButton("+",-76)
+local minimize = headerButton("—",-40)
+
+local dragging,dragStart,startPos = false,nil,nil
+
+header.InputBegan:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1
+    or input.UserInputType==Enum.UserInputType.Touch then
+        dragging,dragStart,startPos = true,input.Position,main.Position
+    end
+end)
+
+UIS.InputChanged:Connect(function(input)
+    if dragging and (
+        input.UserInputType==Enum.UserInputType.MouseMovement
+        or input.UserInputType==Enum.UserInputType.Touch
+    ) then
+        local delta = input.Position-dragStart
+
+        main.Position = UDim2.new(
+            startPos.X.Scale,startPos.X.Offset+delta.X,
+            startPos.Y.Scale,startPos.Y.Offset+delta.Y
+        )
+    end
+end)
+
+UIS.InputEnded:Connect(function(input)
+    if input.UserInputType==Enum.UserInputType.MouseButton1
+    or input.UserInputType==Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+local panelWidth,panelHeight,minimized = 360,490,false
+
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0,105,1,-70)
+sidebar.Position = UDim2.fromOffset(10,63)
+sidebar.BackgroundColor3 = PANEL
+sidebar.BorderSizePixel = 0
+sidebar.ZIndex = 2
+sidebar.Parent = main
+corner(sidebar,10)
+stroke(sidebar,PINK,1)
+
+local content = Instance.new("Frame")
+content.Size = UDim2.new(1,-130,1,-75)
+content.Position = UDim2.fromOffset(120,65)
+content.BackgroundTransparency = 1
+content.ZIndex = 2
+content.Parent = main
+
+local function resizePanel(delta)
+    if minimized then return end
+
+    panelWidth = math.clamp(panelWidth+delta,300,500)
+    panelHeight = math.clamp(panelHeight+delta,390,650)
+
+    main.Size = UDim2.fromOffset(panelWidth,panelHeight)
+end
+
+biggerButton.MouseButton1Click:Connect(function()
+    resizePanel(25)
+end)
+
+smallerButton.MouseButton1Click:Connect(function()
+    resizePanel(-25)
+end)
+
+minimize.MouseButton1Click:Connect(function()
+    minimized = not minimized
+
+    sidebar.Visible = not minimized
+    content.Visible = not minimized
+    biggerButton.Visible = not minimized
+    smallerButton.Visible = not minimized
+
+    main.Size = minimized
+        and UDim2.fromOffset(panelWidth,55)
+        or UDim2.fromOffset(panelWidth,panelHeight)
+
+    minimize.Text = minimized and "+" or "—"
+end)
+
+-- =========================================================
+-- PÁGINA COMBAT
+-- =========================================================
+
+local pages = {}
+local buttons = {}
+
+local function createPage(name)
+    local page = Instance.new("ScrollingFrame")
+    page.Name = name
+    page.Size = UDim2.fromScale(1,1)
+    page.BackgroundTransparency = 1
+    page.BorderSizePixel = 0
+    page.ScrollBarThickness = 4
+    page.ScrollBarImageColor3 = PINK
+    page.Visible = false
+    page.CanvasSize = UDim2.new(0,0,0,0)
+    page.ZIndex = 2
+    page.Parent = content
+
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0,9)
+    layout.Parent = page
+
+    layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        page.CanvasSize = UDim2.new(
+            0,0,0,layout.AbsoluteContentSize.Y+10
+        )
+    end)
+
+    pages[name] = page
+    return page
+end
+
+local function refreshButton(name)
+    local status = buttons[name]
+
+    if status then
+        status.Text = states[name] and "ON" or "OFF"
+        status.BackgroundColor3 = states[name] and PINK or MUTED
+    end
+end
+
+local function getFlatCharacterDirections(root)
+    if not root then return nil end
+
+    local look = root.CFrame.LookVector
+    local flat = Vector3.new(look.X,0,look.Z)
+
+    return flat.Magnitude>0.01 and flat.Unit or nil
+end
+
+local function stopCharacterMovement(humanoid,root)
+    if not humanoid or not root then return end
+
+    humanoid:Move(Vector3.zero,false)
+    humanoid:MoveTo(root.Position)
+
+    local velocity = root.AssemblyLinearVelocity
+
+    root.AssemblyLinearVelocity = Vector3.new(0,velocity.Y,0)
+    root.AssemblyAngularVelocity = Vector3.zero
+end
+
+-- =========================================================
+-- DETECÇÃO EXCLUSIVA DOS INIMIGOS WORLD 2
+-- =========================================================
+
+local function isWorld2Enemy(model)
+    if not model or not model:IsA("Model") then
+        return false
+    end
+
+    if model.Name=="W2_KappaSpearfisher" then
+        return model:FindFirstChildOfClass("Humanoid")~=nil
+    end
+
+    if string.match(model.Name,"^W2_") then
+        return model:FindFirstChildOfClass("Humanoid")~=nil
+    end
+
+    return false
+end
+
+local function getEnemyHumanoid(model)
+    if not model then return nil end
+    return model:FindFirstChildOfClass("Humanoid")
+end
+
+local function getEnemyRoot(model)
+    if not model then return nil end
+
+    return model:FindFirstChild("HumanoidRootPart")
+        or model.PrimaryPart
+        or model:FindFirstChildWhichIsA("BasePart")
+end
+
+local function getAllEnemies(root)
+    local enemies = {}
+
+    if not root then
+        return enemies
+    end
+
+    for _,object in ipairs(workspace:GetDescendants()) do
+        if object:IsA("Model") and isWorld2Enemy(object) then
+            local humanoid = getEnemyHumanoid(object)
+            local enemyRoot = getEnemyRoot(object)
+
+            if humanoid
+            and humanoid.Health>0
+            and enemyRoot
+            and enemyRoot.Parent then
+
+                local distance =
+                    (root.Position-enemyRoot.Position).Magnitude
+
+                if distance<=DODGE_SCAN_DISTANCE then
+                    table.insert(enemies,{
+                        model=object,
+                        humanoid=humanoid,
+                        root=enemyRoot,
+                        distance=distance
+                    })
+                end
+            end
+        end
+    end
+
+    table.sort(enemies,function(a,b)
+        return a.distance<b.distance
+    end)
+
+    return enemies
+end
+
+-- =========================================================
+-- REGISTRO E MONITORAMENTO DOS INIMIGOS
+-- =========================================================
+
+local function registerPhaseEnemy(model)
+    if not isWorld2Enemy(model) then return end
+    if trackedPhaseEnemies[model] then return end
+
+    local humanoid = getEnemyHumanoid(model)
+    if not humanoid then return end
+
+    local record = {
+        model = model,
+        humanoid = humanoid,
+        dead = humanoid.Health<=0,
+        removedAt = nil
+    }
+
+    trackedPhaseEnemies[model] = record
+
+    if humanoid.Health>0 then
+        phaseEnemySeen = true
+        defeatPauseUntil = 0
+    end
+
+    record.diedConnection = humanoid.Died:Connect(function()
+        record.dead = true
+        record.diedAt = os.clock()
+    end)
+
+    record.ancestryConnection = model.AncestryChanged:Connect(function()
+        if not model:IsDescendantOf(workspace) then
+            record.removedAt = record.removedAt or os.clock()
+        else
+            record.removedAt = nil
+        end
+    end)
+end
+
+local function scanWorld2Enemies()
+    local now = os.clock()
+
+    if now-lastEnemyScan<ENEMY_SCAN_INTERVAL then
+        return
+    end
+
+    lastEnemyScan = now
+
+    for _,object in ipairs(workspace:GetDescendants()) do
+        if object:IsA("Model") and isWorld2Enemy(object) then
+            registerPhaseEnemy(object)
+        end
+    end
+
+    for model,record in pairs(trackedPhaseEnemies) do
+        local humanoid = record.humanoid
+
+        if humanoid and humanoid.Health<=0 then
+            record.dead = true
+            record.diedAt = record.diedAt or now
+        end
+
+        if not model:IsDescendantOf(workspace) then
+            record.removedAt = record.removedAt or now
+        end
+
+        local confirmedDead = record.dead
+
+        local removedLongEnough = record.removedAt
+            and now-record.removedAt>=ENEMY_REMOVE_GRACE
+
+        if confirmedDead or removedLongEnough then
+            if record.diedConnection then
+                record.diedConnection:Disconnect()
+            end
+
+            if record.ancestryConnection then
+                record.ancestryConnection:Disconnect()
+            end
+
+            trackedPhaseEnemies[model] = nil
+        end
+    end
+end
+
+workspace.DescendantAdded:Connect(function(object)
+    local model
+
+    if object:IsA("Model") then
+        model = object
+    else
+        model = object:FindFirstAncestorOfClass("Model")
+    end
+
+    if not model then return end
+
+    task.defer(function()
+        if model.Parent then
+            registerPhaseEnemy(model)
+        end
+    end)
+end)
+
+CollectionService:GetInstanceAddedSignal("Enemy"):Connect(function(object)
+    local model = object:IsA("Model")
+        and object
+        or object:FindFirstAncestorOfClass("Model")
+
+    if model then
+        task.defer(function()
+            registerPhaseEnemy(model)
+        end)
+    end
+end)
+
+task.spawn(function()
+    while true do
+        scanWorld2Enemies()
+        task.wait(ENEMY_SCAN_INTERVAL)
+    end
+end)
+
+local function hasAnyStageEnemyAlive()
+    scanWorld2Enemies()
+
+    for model,record in pairs(trackedPhaseEnemies) do
+        if model:IsDescendantOf(workspace) then
+            local humanoid = record.humanoid
+
+            if humanoid and humanoid.Health>0 then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+-- =========================================================
+-- ESPERA DE INIMIGOS PARA O TELEPORTE
+-- =========================================================
+
+waitForRoutePhaseEnemies = function(token,phase)
+    local sawEnemy = false
+    local clearSince = nil
+
+    routeLog(
+        "Aguardando inimigos da fase "..phase.." aparecerem."
+    )
+
+    while token==routeToken and not routeDeathPending do
+        scanWorld2Enemies()
+
+        local enemiesAlive = hasAnyStageEnemyAlive()
+
+        if enemiesAlive then
+            sawEnemy = true
+            clearSince = nil
+
+        elseif sawEnemy then
+            clearSince = clearSince or os.clock()
+
+            if os.clock()-clearSince>=0.8 then
+                routeLog(
+                    "Todos os inimigos da fase "..phase.." foram derrotados."
+                )
+
+                return true
+            end
+        end
+
+        task.wait(0.2)
+    end
+
+    return false
+end
+
+-- =========================================================
+-- CONTROLE DE PAUSA APÓS DERROTA
+-- =========================================================
+
+local function updateDefeatPause()
+    local alive = hasAnyStageEnemyAlive()
+
+    if alive then
+        phaseEnemySeen = true
+        defeatPauseUntil = 0
+        return true,false
+    end
+
+    if phaseEnemySeen then
+        if defeatPauseUntil==0 then
+            defeatPauseUntil = os.clock()+DEFEAT_PAUSE_DURATION
+        end
+
+        if os.clock()<defeatPauseUntil then
+            return false,true
+        end
+
+        phaseEnemySeen = false
+        defeatPauseUntil = 0
+    end
+
+    return false,false
+end
+
+-- =========================================================
+-- LINHA RETA FIXA
+-- =========================================================
+
+local function clearPrimaryLine()
+    primaryLineLocked = false
+    primaryLineOrigin = nil
+    primaryLineDirection = nil
+    primaryLineRight = nil
+end
+
+local function registerPrimaryLine(origin,direction)
+    if primaryLineLocked then
+        return true
+    end
+
+    local fixedDirection = WORLD2_LINE_DIRECTION
+
+    local right = Vector3.new(
+        -fixedDirection.Z,0,fixedDirection.X
+    ).Unit
+
+    local left = -right
+
+    local shiftedOrigin =
+        Vector3.new(origin.X,origin.Y,origin.Z)
+        +left*WORLD2_LINE_LEFT_OFFSET
+
+    primaryLineOrigin = shiftedOrigin
+    primaryLineDirection = fixedDirection
+    primaryLineRight = right
+
+    primaryLineLocked = true
+    forwardDirection = fixedDirection
+    laneOrigin = primaryLineOrigin
+
+    return true
+end
+
+local function getWorld2CorrectedOrigin(y)
+    local offset = Vector3.new(
+        WORLD2_CENTER_X,y,WORLD2_CENTER_Z
+    )-WORLD2_SCAN_A
+
+    local distance = offset:Dot(WORLD2_LINE_DIRECTION)
+
+    local projected =
+        WORLD2_SCAN_A+WORLD2_LINE_DIRECTION*distance
+
+    return Vector3.new(projected.X,y,projected.Z)
+end
+
+local function getLineProjection(position)
+    if not primaryLineLocked then
+        return position
+    end
+
+    local rel = position-primaryLineOrigin
+    local along = rel:Dot(primaryLineDirection)
+
+    local projected = primaryLineOrigin+primaryLineDirection*along
+
+    return Vector3.new(projected.X,position.Y,projected.Z)
+end
+
+-- =========================================================
+-- DETECTAR PAREDES
+-- =========================================================
+
+local function isWorld2ObstacleAhead(character,root,direction)
+    if not character or not root or not direction then
+        return false
+    end
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {character}
+    params.IgnoreWater = true
+
+    local flatDirection = Vector3.new(
+        direction.X,0,direction.Z
+    )
+
+    if flatDirection.Magnitude<0.01 then
+        return false
+    end
+
+    flatDirection = flatDirection.Unit
+
+    for _,height in ipairs(WORLD2_WALL_CHECK_HEIGHTS) do
+        local origin = root.Position+Vector3.new(0,height,0)
+
+        local result = workspace:Raycast(
+            origin,
+            flatDirection*WORLD2_WALL_CHECK_DISTANCE,
+            params
+        )
+
+        if result and result.Instance then
+            local hit = result.Instance
+
+            if hit:IsA("BasePart")
+            and hit.CanCollide
+            and not hit:IsDescendantOf(character) then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local function moveOnPrimaryLine(humanoid,root)
+    if not primaryLineLocked or not primaryLineDirection then
+        setWorld2Status(
+            "Direção da linha não inicializada",
+            Color3.fromRGB(255,100,100)
+        )
+        return false
+    end
+
+    local direction = primaryLineDirection
+    local character = humanoid.Parent
+
+    if isWorld2ObstacleAhead(character,root,direction) then
+        world2WallBlocked = true
+
+        stopCharacterMovement(humanoid,root)
+
+        setWorld2Status(
+            "Parede à frente - aguardando caminho livre",
+            Color3.fromRGB(255,120,100)
+        )
+
+        return false
+    end
+
+    world2WallBlocked = false
+
+    local position = root.Position
+    local rel = position-primaryLineOrigin
+    local along = rel:Dot(direction)
+
+    local projected = primaryLineOrigin+direction*along
+
+    local corrected = Vector3.new(
+        projected.X,
+        position.Y,
+        projected.Z
+    )
+
+    local velocity = root.AssemblyLinearVelocity
+    local alongSpeed = velocity:Dot(direction)
+    local straightVelocity = direction*alongSpeed
+
+    root.AssemblyLinearVelocity = Vector3.new(
+        straightVelocity.X,
+        velocity.Y,
+        straightVelocity.Z
+    )
+
+    root.CFrame = CFrame.lookAt(
+        corrected,
+        corrected+direction
+    )
+
+    humanoid:Move(direction,false)
+
+    return true
+end
+
+-- =========================================================
+-- NOTAS E BOTÕES
+-- =========================================================
+
+local function note(page,text,color,height)
+    local l = Instance.new("TextLabel")
+    l.Size = UDim2.new(1,-8,0,height or 32)
+    l.BackgroundTransparency = 1
+    l.Text = text
+    l.TextColor3 = color or WHITE
+    l.TextSize = 11
+    l.Font = Enum.Font.GothamBold
+    l.TextWrapped = true
+    l.TextXAlignment = Enum.TextXAlignment.Left
+    l.ZIndex = 3
+    l.Parent = page
+    return l
+end
+
+local function createToggle(page,name,description)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1,-8,0,48)
+    button.BackgroundColor3 = PANEL
+    button.Text = ""
+    button.BorderSizePixel = 0
+    button.ZIndex = 3
+    button.Parent = page
+
+    corner(button,9)
+    stroke(button,Color3.fromRGB(180,55,125),1)
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1,-75,1,0)
+    label.Position = UDim2.fromOffset(10,0)
+    label.BackgroundTransparency = 1
+    label.Text = description
+    label.TextColor3 = WHITE
+    label.TextSize = 12
+    label.Font = Enum.Font.GothamBold
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.TextWrapped = true
+    label.ZIndex = 4
+    label.Parent = button
+
+    local status = Instance.new("TextLabel")
+    status.Size = UDim2.fromOffset(48,25)
+    status.Position = UDim2.new(1,-55,0.5,-12)
+    status.BackgroundColor3 = states[name] and PINK or MUTED
+    status.Text = states[name] and "ON" or "OFF"
+    status.TextColor3 = WHITE
+    status.Font = Enum.Font.GothamBold
+    status.TextSize = 11
+    status.ZIndex = 4
+    status.Parent = button
+    corner(status,7)
+
+    buttons[name] = status
+
+    button.MouseButton1Click:Connect(function()
+        states[name] = not states[name]
+        refreshButton(name)
+
+        if name=="AutoFarmWorld2" then
+            local character = player.Character
+
+            local humanoid = character
+                and character:FindFirstChildOfClass("Humanoid")
+
+            local root = character
+                and character:FindFirstChild("HumanoidRootPart")
+
+            if states.AutoFarmWorld2 then
+                if not humanoid or not root then
+                    states.AutoFarmWorld2 = false
+                    refreshButton(name)
+
+                    setWorld2Status(
+                        "Personagem não encontrado",
+                        Color3.fromRGB(255,100,100)
+                    )
+
+                    return
+                end
+
+                local base = primaryLineLocked
+                    and -primaryLineDirection
+                    or forwardDirection
+
+                if not base or base.Magnitude<0.01 then
+                    base = getFlatCharacterDirections(root)
+                end
+
+                if not base or base.Magnitude<0.01 then
+                    base = Vector3.new(0,0,-1)
+                end
+
+                base = Vector3.new(base.X,0,base.Z).Unit
+
+                local actualRight = root.CFrame.RightVector
+
+                local actualLeft = Vector3.new(
+                    -actualRight.X,0,-actualRight.Z
+                )
+
+                if actualLeft.Magnitude<0.01 then
+                    actualLeft = Vector3.new(-1,0,0)
+                end
+
+                world2OriginalAutoRotate = humanoid.AutoRotate
+                world2OriginalForward = base
+
+                world2LeftDirection = actualLeft.Unit
+                world2BackwardDirection = WORLD2_LINE_DIRECTION
+                world2Character = character
+
+                humanoid.AutoRotate = false
+
+                world2StartupActive = true
+                world2StartupDone = false
+                world2StartupStartedAt = nil
+
+                world2CycleStartedAt = 0
+                world2PausePosition = nil
+                world2PauseCycle = nil
+
+                world2WallBlocked = false
+                world2WaitingForRespawn = false
+
+                clearPrimaryLine()
+
+                setWorld2Status(
+                    "Ligado - preparando movimento",
+                    LIGHT_PINK
+                )
+            else
+                world2WaitingForRespawn = false
+
+                world2StartupActive = false
+                world2StartupDone = false
+                world2StartupStartedAt = nil
+
+                world2CycleStartedAt = 0
+                world2PausePosition = nil
+                world2PauseCycle = nil
+
+                world2WallBlocked = false
+
+                if humanoid and world2OriginalAutoRotate~=nil then
+                    humanoid.AutoRotate = world2OriginalAutoRotate
+                end
+
+                world2OriginalAutoRotate = nil
+                world2OriginalForward = nil
+                world2BackwardDirection = nil
+                world2LeftDirection = nil
+                world2Character = nil
+
+                clearPrimaryLine()
+
+                restoreWorld2Camera(humanoid)
+                setWorld2Status("Desligado",MUTED)
+            end
+        end
+    end)
+end
+
+-- =========================================================
+-- ABA COMBAT: NOCLIP + AUTO FARM WORLD 2
+-- =========================================================
+
+local combatPage = createPage("COMBAT")
+
+createToggle(combatPage,"Noclip","👁️ NOCLIP")
+createToggle(combatPage,"AutoFarmWorld2","💗 AUTO FARM WORLD 2")
+
+note(
+    combatPage,
+    "💗 CICLO: FASE 1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10",
+    LIGHT_PINK,
+    55
+)
+
+local function createRouteButton(page,text,callback,color)
+    local button = Instance.new("TextButton")
+    button.Size = UDim2.new(1,-8,0,48)
+    button.BackgroundColor3 = color or PANEL
+    button.Text = text
+    button.TextColor3 = WHITE
+    button.TextSize = 13
+    button.Font = Enum.Font.GothamBold
+    button.TextWrapped = true
+    button.BorderSizePixel = 0
+    button.ZIndex = 3
+    button.Parent = page
+
+    corner(button,9)
+    stroke(button,Color3.fromRGB(180,55,125),1)
+
+    button.MouseButton1Click:Connect(callback)
+
+    return button
+end
+
+createRouteButton(
+    combatPage,
+    "📍 INICIAR / CONTINUAR TELEPORTE",
+    function()
+        if teleportAllRoutes then
+            teleportAllRoutes()
+        else
+            routeLog("A função de teleporte ainda não foi carregada.")
+        end
+    end,
+    Color3.fromRGB(180,55,125)
+)
+
+createRouteButton(
+    combatPage,
+    "⛔ PARAR TELEPORTE",
+    stopRouteTeleport,
+    Color3.fromRGB(145,40,65)
+)
+
+note(
+    combatPage,
+    "⚠ O teleporte percorre as dez fases e não retorna ao Lobby.",
+    Color3.fromRGB(255,190,90),
+    35
+)
+
+world2StatusLabel = note(
+    combatPage,
+    "💗 AUTO FARM: Desligado",
+    LIGHT_PINK,
+    48
+)
+
+world2StatusLabel.TextYAlignment = Enum.TextYAlignment.Center
+world2StatusLabel.BackgroundColor3 = PANEL
+world2StatusLabel.BackgroundTransparency = 0
+world2StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+world2StatusLabel.TextWrapped = true
+
+-- =========================================================
+-- TELEPORTE: FASES 1 ATÉ 10
+-- =========================================================
+
+teleportAllRoutes = function()
+    if routeRunning then
+        routeLog("A sequência já está ativa. Não será reiniciada.")
+        return
+    end
+
+    if currentRoutePhase>10 then
+        currentRoutePhase = 1
+        currentRoutePoint = 1
+    end
+
+    routeToken += 1
+
+    local currentToken = routeToken
+    routeRunning = true
+    routeDeathPending = false
+
+    task.spawn(function()
+        routeLog(
+            "Iniciando sequência na fase "
+            ..currentRoutePhase.." | ponto "..currentRoutePoint
+        )
+
+        while currentToken==routeToken
+        and currentRoutePhase<=10 do
+
+            if routeDeathPending then
+                local deathSerialAtStart = routeDeathSerial
+
+                currentRoutePhase = 1
+                currentRoutePoint = 1
+
+                routeLog(
+                    "Personagem morreu. Reiniciando a sequência pela FASE 1."
+                )
+
+                local character,humanoid,root =
+                    waitForAliveRouteCharacter(currentToken)
+
+                if not character or not humanoid or not root then
+                    return
+                end
+
+                if routeDeathSerial==deathSerialAtStart then
+                    routeDeathPending = false
+                end
+
+                routeLog(
+                    "Personagem renascido. Recomeçando pela FASE 1, PONTO 1."
+                )
+
+                continue
+            end
+
+            if currentToken~=routeToken then
+                return
+            end
+
+            local phase = currentRoutePhase
+            local route = ROUTES[phase]
+
+            if not route then
+                routeLog("ERRO: rota da fase "..phase.." não encontrada.")
+                routeRunning = false
+                return
+            end
+
+            routeLog("INICIANDO FASE "..phase)
+
+            while currentRoutePoint<=#route do
+                if currentToken~=routeToken then
+                    return
+                end
+
+                if routeDeathPending then
+                    break
+                end
+
+                local pointIndex = currentRoutePoint
+                local point = route[pointIndex]
+
+                local character,humanoid,root =
+                    waitForAliveRouteCharacter(currentToken)
+
+                if not character or not humanoid or not root then
+                    return
+                end
+
+                if routeDeathPending then
+                    break
+                end
+
+                if currentToken~=routeToken then
+                    return
+                end
+
+                root.CFrame = CFrame.new(
+                    point[1],
+                    point[2],
+                    point[3]
+                )
+
+                routeLog(
+                    "FASE "..phase
+                    .." | PONTO "..pointIndex.."/"..#route
+                )
+
+                currentRoutePoint = pointIndex+1
+
+                RunService.Heartbeat:Wait()
+            end
+
+            if routeDeathPending then
+                continue
+            end
+
+            if currentToken~=routeToken then
+                return
+            end
+
+            routeLog("Pontos da fase "..phase.." concluídos.")
+
+            if phase==5 then
+                routeLog("FASE 5: aguardando 35 segundos.")
+
+                local completed = waitRouteDelay(
+                    ROUTE_PHASE5_WAIT,
+                    currentToken
+                )
+
+                if not completed then
+                    if routeDeathPending then
+                        continue
+                    end
+
+                    return
+                end
+
+                routeLog("Espera da fase 5 concluída.")
+
+            else
+                routeLog(
+                    "FASE "..phase
+                    ..": aguardando os inimigos aparecerem e serem derrotados."
+                )
+
+                if not waitForRoutePhaseEnemies then
+                    routeLog("ERRO: detector de inimigos não inicializado.")
+                    routeRunning = false
+                    return
+                end
+
+                local defeated = waitForRoutePhaseEnemies(
+                    currentToken,
+                    phase
+                )
+
+                if not defeated then
+                    if routeDeathPending then
+                        continue
+                    end
+
+                    return
+                end
+
+                if currentToken~=routeToken then
+                    return
+                end
+
+                routeLog("Inimigos derrotados. Aguardando 3 segundos.")
+
+                local completed = waitRouteDelay(
+                    ROUTE_NORMAL_WAIT,
+                    currentToken
+                )
+
+                if not completed then
+                    if routeDeathPending then
+                        continue
+                    end
+
+                    return
+                end
+            end
+
+            if routeDeathPending then
+                continue
+            end
+
+            if currentToken~=routeToken then
+                return
+            end
+
+            currentRoutePhase = phase+1
+            currentRoutePoint = 1
+
+            routeLog("Avançando para a fase "..currentRoutePhase..".")
+        end
+
+        if currentToken==routeToken then
+            routeRunning = false
+
+            routeLog("AS DEZ FASES FORAM CONCLUÍDAS!")
+            routeLog("TELEPORTE FINALIZADO NA FASE 10 💗")
+            routeLog("Nenhum retorno automático ao Lobby será executado.")
+        end
+    end)
+end
+
+-- =========================================================
+-- ABA COMBAT
+-- =========================================================
+
+local function createTab(name,emoji,y)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.new(1,-10,0,43)
+    b.Position = UDim2.fromOffset(5,y)
+    b.BackgroundColor3 = DARK
+    b.Text = emoji.." "..name
+    b.TextColor3 = WHITE
+    b.TextSize = 12
+    b.Font = Enum.Font.GothamBold
+    b.BorderSizePixel = 0
+    b.ZIndex = 3
+    b.Parent = sidebar
+
+    corner(b,8)
+    stroke(b,PINK,1)
+
+    b.MouseButton1Click:Connect(function()
+        for _,page in pairs(pages) do
+            page.Visible = false
+        end
+
+        for _,tab in ipairs(sidebar:GetChildren()) do
+            if tab:IsA("TextButton") then
+                tab.BackgroundColor3 = DARK
+            end
+        end
+
+        pages[name].Visible = true
+        b.BackgroundColor3 = PINK
+    end)
+end
+
+createTab("COMBAT","⚔️",8)
+
+pages.COMBAT.Visible = true
+
+local firstTab = sidebar:FindFirstChildOfClass("TextButton")
+
+if firstTab then
+    firstTab.BackgroundColor3 = PINK
+end
+
+-- =========================================================
+-- CÂMERA WORLD 2
+-- =========================================================
+
+restoreWorld2Camera = function(humanoid)
+    camera = workspace.CurrentCamera
+
+    if not world2CameraActive then
+        return
+    end
+
+    if camera then
+        camera.CameraType = savedCameraType or Enum.CameraType.Custom
+
+        camera.CameraSubject =
+            (humanoid and humanoid.Parent)
+            and humanoid
+            or savedCameraSubject
+
+        if savedCameraCFrame
+        and camera.CameraType==Enum.CameraType.Scriptable then
+            camera.CFrame = savedCameraCFrame
+        end
+    end
+
+    world2CameraActive = false
+    savedCameraType = nil
+    savedCameraSubject = nil
+    savedCameraCFrame = nil
+end
+
+local function activateWorld2Camera()
+    camera = workspace.CurrentCamera
+
+    if not camera then return end
+
+    if not world2CameraActive then
+        savedCameraType = camera.CameraType
+        savedCameraSubject = camera.CameraSubject
+        savedCameraCFrame = camera.CFrame
+        world2CameraActive = true
+    end
+
+    camera.CameraType = Enum.CameraType.Scriptable
+end
+
+local function updateWorld2Camera(root)
+    if not root or not primaryLineLocked
+    or not primaryLineDirection then
+        return
+    end
+
+    camera = workspace.CurrentCamera
+
+    if not camera then return end
+
+    activateWorld2Camera()
+
+    local direction = primaryLineDirection
+
+    local cameraPosition =
+        root.Position-direction*WORLD2_CAMERA_DISTANCE
+        +Vector3.new(0,WORLD2_CAMERA_HEIGHT,0)
+
+    local lookPosition =
+        root.Position+direction*WORLD2_CAMERA_LOOK_AHEAD
+        +Vector3.new(0,2,0)
+
+    camera.CFrame = CFrame.lookAt(
+        cameraPosition,
+        lookPosition
+    )
+end
+
+-- =========================================================
+-- CAPTURAR DIREÇÃO DO PERSONAGEM
+-- =========================================================
+
+local function captureStageDirection(character)
+    local root = character:WaitForChild("HumanoidRootPart",10)
+
+    if not root then return end
+
+    if primaryLineLocked and currentCharacter==character then
+        return
+    end
+
+    local look = root.CFrame.LookVector
+    local flat = Vector3.new(look.X,0,look.Z)
+
+    forwardDirection =
+        flat.Magnitude>0.01 and flat.Unit or Vector3.new(0,0,-1)
+
+    laneOrigin = root.Position
+    currentCharacter = character
+end
+
+-- =========================================================
+-- RENASCIMENTO
+-- =========================================================
+
+player.CharacterAdded:Connect(function(character)
+    local resumeAutoFarm = states.AutoFarmWorld2
+
+    world2WaitingForRespawn = resumeAutoFarm
+
+    clearPrimaryLine()
+
+    world2StartupActive = false
+    world2StartupDone = false
+    world2StartupStartedAt = nil
+
+    world2CycleStartedAt = 0
+    world2PausePosition = nil
+    world2PauseCycle = nil
+
+    world2OriginalForward = nil
+    world2OriginalAutoRotate = nil
+    world2BackwardDirection = nil
+    world2LeftDirection = nil
+    world2Character = nil
+
+    originalCollisions = {}
+    noclipCharacter = nil
+
+    local humanoid = character:WaitForChild("Humanoid",10)
+
+    if humanoid then
+        watchRouteCharacter(character,humanoid)
+    end
+
+    local root = character:WaitForChild("HumanoidRootPart",10)
+
+    if humanoid then
+        restoreWorld2Camera(humanoid)
+    end
+
+    if resumeAutoFarm and humanoid and root and humanoid.Health>0 then
+        captureStageDirection(character)
+
+        world2WaitingForRespawn = false
+
+        setWorld2Status(
+            "Personagem renascido - reiniciando Auto Farm",
+            LIGHT_PINK
+        )
+    else
+        world2WaitingForRespawn = false
+
+        task.spawn(function()
+            captureStageDirection(character)
+        end)
+    end
+end)
+
+if player.Character then
+    task.spawn(function()
+        local initialCharacter = player.Character
+        local initialHumanoid =
+            initialCharacter:WaitForChild("Humanoid",10)
+
+        if initialHumanoid then
+            watchRouteCharacter(initialCharacter,initialHumanoid)
+        end
+
+        captureStageDirection(initialCharacter)
+    end)
+end
+
+-- =========================================================
+-- NOCLIP
+-- =========================================================
+
+local function updateNoclip(character)
+    if noclipCharacter~=character then
+        originalCollisions = {}
+        noclipCharacter = character
+    end
+
+    if states.Noclip then
+        for _,part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                if originalCollisions[part]==nil then
+                    originalCollisions[part] = part.CanCollide
+                end
+
+                part.CanCollide = false
+            end
+        end
+    else
+        for part,value in pairs(originalCollisions) do
+            if part and part.Parent then
+                part.CanCollide = value
+            end
+        end
+
+        originalCollisions = {}
+    end
+end
+
+-- =========================================================
+-- AUTO FARM WORLD 2
+-- =========================================================
+
+RunService:BindToRenderStep(
+    "PrincesinhawWorld2Move",
+    Enum.RenderPriority.Last.Value+1,
+    function()
+        if not states.AutoFarmWorld2 then
+            return
+        end
+
+        if world2WaitingForRespawn then
+            setWorld2Status(
+                "Aguardando personagem renascer",
+                Color3.fromRGB(255,190,90)
+            )
+            return
+        end
+
+        local ok,err = pcall(function()
+            local character = player.Character
+
+            local humanoid = character
+                and character:FindFirstChildOfClass("Humanoid")
+
+            local root = character
+                and character:FindFirstChild("HumanoidRootPart")
+
+            if not humanoid or not root or humanoid.Health<=0 then
+                setWorld2Status(
+                    "Aguardando personagem",
+                    Color3.fromRGB(255,190,90)
+                )
+                return
+            end
+
+            local anyAlive,waitingForNextPhase = updateDefeatPause()
+            local enemies = getAllEnemies(root)
+
+            if #enemies>0 then
+                if world2StartupActive then
+                    world2StartupStartedAt = nil
+                end
+
+                world2PausePosition = nil
+                world2PauseCycle = nil
+
+                setWorld2Status(
+                    "Perseguindo inimigo ("..
+                    math.floor(enemies[1].distance).." studs)",
+                    LIGHT_PINK
+                )
+
+                local nearestData = enemies[1]
+                local enemyRoot = nearestData.root
+
+                local difference = enemyRoot.Position-root.Position
+
+                local flatDifference = Vector3.new(
+                    difference.X,0,difference.Z
+                )
+
+                if flatDifference.Magnitude<=6 then
+                    stopCharacterMovement(humanoid,root)
+
+                    root.CFrame = CFrame.lookAt(
+                        root.Position,
+                        Vector3.new(
+                            enemyRoot.Position.X,
+                            root.Position.Y,
+                            enemyRoot.Position.Z
+                        )
+                    )
+                else
+                    local direction = flatDifference.Unit
+
+                    root.CFrame = CFrame.lookAt(
+                        root.Position,
+                        Vector3.new(
+                            enemyRoot.Position.X,
+                            root.Position.Y,
+                            enemyRoot.Position.Z
+                        )
+                    )
+
+                    humanoid:Move(direction,false)
+                end
+
+                updateWorld2Camera(root)
+                return
+            end
+
+            if anyAlive then
+                if world2StartupActive then
+                    world2StartupStartedAt = nil
+                end
+
+                stopCharacterMovement(humanoid,root)
+
+                setWorld2Status(
+                    "Inimigo vivo fora dos 150 studs - aguardando",
+                    Color3.fromRGB(255,190,90)
+                )
+
+                updateWorld2Camera(root)
+                return
+            end
+
+            if waitingForNextPhase then
+                if world2StartupActive then
+                    world2StartupStartedAt = nil
+                end
+
+                stopCharacterMovement(humanoid,root)
+
+                local remaining = math.max(
+                    0,defeatPauseUntil-os.clock()
+                )
+
+                setWorld2Status(
+                    "Fase derrotada - próxima fase em "..
+                    string.format("%.1f",remaining).."s",
+                    Color3.fromRGB(150,220,255)
+                )
+
+                updateWorld2Camera(root)
+                return
+            end
+
+            if world2Character~=character then
+                world2Character = character
+
+                local base = forwardDirection
+
+                if primaryLineLocked then
+                    base = -primaryLineDirection
+                end
+
+                if not base or base.Magnitude<0.01 then
+                    base = getFlatCharacterDirections(root)
+                end
+
+                if not base or base.Magnitude<0.01 then
+                    base = Vector3.new(0,0,-1)
+                end
+
+                base = Vector3.new(base.X,0,base.Z).Unit
+
+                local actualRight = root.CFrame.RightVector
+
+                local actualLeft = Vector3.new(
+                    -actualRight.X,0,-actualRight.Z
+                )
+
+                if actualLeft.Magnitude<0.01 then
+                    actualLeft = Vector3.new(-1,0,0)
+                end
+
+                world2OriginalAutoRotate = humanoid.AutoRotate
+                world2OriginalForward = base
+                world2LeftDirection = actualLeft.Unit
+                world2BackwardDirection = WORLD2_LINE_DIRECTION
+
+                humanoid.AutoRotate = false
+
+                world2StartupActive = true
+                world2StartupDone = false
+                world2StartupStartedAt = nil
+
+                world2CycleStartedAt = 0
+                world2PausePosition = nil
+                world2PauseCycle = nil
+
+                clearPrimaryLine()
+            end
+
+            humanoid.AutoRotate = false
+
+            if world2StartupActive then
+                if not world2StartupStartedAt then
+                    world2StartupStartedAt = os.clock()
+                end
+
+                local elapsed =
+                    os.clock()-world2StartupStartedAt
+
+                if elapsed<WORLD2_INITIAL_DURATION then
+                    local direction = world2LeftDirection
+
+                    if not direction or direction.Magnitude<0.01 then
+                        direction = Vector3.new(-1,0,0)
+                    end
+
+                    local position = root.Position
+
+                    root.CFrame = CFrame.lookAt(
+                        position,
+                        position+direction
+                    )
+
+                    humanoid:Move(direction,false)
+
+                    setWorld2Status(
+                        "Movimento inicial para esquerda: "..
+                        string.format("%.1f",elapsed).."/1,5s",
+                        LIGHT_PINK
+                    )
+
+                    updateWorld2Camera(root)
+                    return
+                end
+
+                stopCharacterMovement(humanoid,root)
+
+                local pointC = getWorld2CorrectedOrigin(
+                    root.Position.Y
+                )
+
+                registerPrimaryLine(
+                    pointC,
+                    WORLD2_LINE_DIRECTION
+                )
+
+                world2StartupActive = false
+                world2StartupDone = true
+
+                world2CycleStartedAt = os.clock()
+                world2PausePosition = nil
+                world2PauseCycle = nil
+            end
+
+            if world2StartupDone then
+                local cycleDuration =
+                    WORLD2_MOVE_DURATION+WORLD2_PAUSE_DURATION
+
+                local elapsed =
+                    os.clock()-world2CycleStartedAt
+
+                local cycleNumber =
+                    math.floor(elapsed/cycleDuration)
+
+                local cyclePosition = elapsed%cycleDuration
+
+                if cyclePosition<WORLD2_MOVE_DURATION then
+                    world2PausePosition = nil
+                    world2PauseCycle = nil
+
+                    local moved = moveOnPrimaryLine(humanoid,root)
+
+                    if moved then
+                        setWorld2Status(
+                            "Avançando em linha reta: "..
+                            string.format("%.1f",cyclePosition).."/1s",
+                            LIGHT_PINK
+                        )
+                    end
+                else
+                    if world2PauseCycle~=cycleNumber then
+                        world2PauseCycle = cycleNumber
+
+                        world2PausePosition =
+                            getLineProjection(root.Position)
+                    end
+
+                    local holdPosition =
+                        world2PausePosition
+                        or getLineProjection(root.Position)
+
+                    humanoid:Move(Vector3.zero,false)
+                    humanoid:MoveTo(holdPosition)
+
+                    local velocity = root.AssemblyLinearVelocity
+
+                    root.AssemblyLinearVelocity =
+                        Vector3.new(0,velocity.Y,0)
+
+                    root.AssemblyAngularVelocity = Vector3.zero
+
+                    local fixedPosition = Vector3.new(
+                        holdPosition.X,
+                        root.Position.Y,
+                        holdPosition.Z
+                    )
+
+                    root.CFrame = CFrame.lookAt(
+                        fixedPosition,
+                        fixedPosition+primaryLineDirection
+                    )
+
+                    setWorld2Status(
+                        "Pausa de movimento: "..
+                        string.format(
+                            "%.1f",
+                            cyclePosition-WORLD2_MOVE_DURATION
+                        ).."/2s",
+                        Color3.fromRGB(150,220,255)
+                    )
+                end
+
+                updateWorld2Camera(root)
+            end
+        end)
+
+        if not ok then
+            setWorld2Status(
+                "ERRO: "..tostring(err),
+                Color3.fromRGB(255,100,100)
+            )
+
+            warn("[PRINCESINHAW WORLD 2] "..tostring(err))
+        end
+    end
+)
+
+-- =========================================================
+-- LOOP PRINCIPAL: NOCLIP
+-- =========================================================
+
+task.spawn(function()
+    while gui.Parent do
+        task.wait(0.12)
+
+        local character = player.Character
+
+        local humanoid = character
+            and character:FindFirstChildOfClass("Humanoid")
+
+        local root = character
+            and character:FindFirstChild("HumanoidRootPart")
+
+        if not humanoid or not root or humanoid.Health<=0 then
+            continue
+        end
+
+        updateNoclip(character)
+
+        if currentCharacter~=character or not forwardDirection then
+            captureStageDirection(character)
+        end
+
+        if states.AutoFarmWorld2 then
+            continue
+        end
+    end
+end)
+
+-- =========================================================
+-- FINALIZAÇÃO
+-- =========================================================
+
+print("💗 PRINCESINHAW LINDA carregado!")
+print("💗 Aba COMBAT disponível.")
+print("💗 Noclip movido para COMBAT.")
+print("💗 Auto Farm World 1 removido.")
+print("💗 Perseguir inimigos independente removido.")
+print("💗 Auto Farm World 2 mantido.")
+print("💗 Movimento inicial: esquerda por 1,5 segundos.")
+print("💗 Movimento World 2: linha reta 1s e pausa 2s.")
+print("💗 Proteção contra paredes mantida.")
+print("💗 Câmera World 2 mantida.")
+print("💗 Auto Farm configurado para retomar após renascimento.")
+print("💗 Detecção exclusiva de inimigos W2_ mantida.")
+print("💗 TELEPORTE SEQUENCIAL: FASES 1 ATÉ 10.")
+print("💗 Fases 1 a 4: detectar inimigos, derrotar e esperar 3 segundos.")
+print("💗 Fase 5: espera fixa de 35 segundos.")
+print("💗 Fases 6 a 10: detectar inimigos, derrotar e esperar 3 segundos.")
+print("💗 Sem retorno automático ao Lobby.")
+print("💗 Morte durante o teleporte reinicia a sequência na fase 1.")
+print("💗 Renascimento aguarda o personagem antes de recomeçar.")
+print("💗 Música configurada para tocar ao abrir o hub.")
+print("💗 Introdução removida: abertura direta do hub.")
+print("💗 HUB PRONTO! 💗")
