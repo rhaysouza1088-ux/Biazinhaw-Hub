@@ -1,0 +1,1486 @@
+
+--[[
+    BIAZINHAW LINDA 👑💗
+    HUB PRINCESINHA - SEM LOGIN
+
+    1 - ESP MONSTROS + RATO MICKEY
+    2 - ESP JOGADORES
+    3 - PULO INFINITO
+    4 - NOCLIP
+    5 - KEY FINDER + ESP CHAVES
+    6 - VELOCIDADE
+
+    NOVO:
+    - Ao concluir SEARCH com E, o objeto some somente da sua tela.
+    - O Key Finder não destaca novamente objetos já pesquisados.
+    - Ao reexecutar o hub, os objetos voltam à visibilidade original.
+]]
+
+--========================================================
+-- PROTECAO DO JOGO
+--========================================================
+
+local CREADOR_OFICIAL = 4614138402
+local UNIVERSE_ID = 10769420234
+local PLACE_ID = 81688312343760
+
+local valido = false
+
+pcall(function()
+    valido =
+        game.CreatorId == CREADOR_OFICIAL
+        or game.GameId == UNIVERSE_ID
+        or game.PlaceId == PLACE_ID
+        or game.Name:lower():find("raton") ~= nil
+        or game.Name:lower():find("mouse") ~= nil
+end)
+
+if not valido then
+    warn("[BIAZINHAW] Jogo nao autorizado.")
+    return
+end
+
+--========================================================
+-- SERVICOS
+--========================================================
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+--========================================================
+-- LIMPEZA ANTERIOR
+--========================================================
+
+if _G.BIAZINHAW_CLEANUP then
+    pcall(_G.BIAZINHAW_CLEANUP)
+end
+
+local connections = {}
+local highlights = {}
+local originalCollision = {}
+
+-- NOVO: controle dos objetos pesquisados
+local hiddenTargets = {}
+local originalLocalTransparency = {}
+local originalTransparency = {}
+local originalEnabled = {}
+local watchedPrompts = {}
+
+local running = true
+
+local ratoAtual = nil
+local ratoBillboard = nil
+local ratoLabel = nil
+
+local function connect(signal, callback)
+    local c = signal:Connect(callback)
+    table.insert(connections, c)
+    return c
+end
+
+local function cleanup()
+    running = false
+
+    for _, c in ipairs(connections) do
+        pcall(function()
+            c:Disconnect()
+        end)
+    end
+
+    for _, h in pairs(highlights) do
+        pcall(function()
+            h:Destroy()
+        end)
+    end
+
+    -- Restaura a visibilidade dos objetos ao reexecutar
+    for part, original in pairs(originalLocalTransparency) do
+        pcall(function()
+            if part and part.Parent then
+                part.LocalTransparencyModifier = original
+            end
+        end)
+    end
+
+    for obj, original in pairs(originalTransparency) do
+        pcall(function()
+            if obj and obj.Parent then
+                obj.Transparency = original
+            end
+        end)
+    end
+
+    for obj, original in pairs(originalEnabled) do
+        pcall(function()
+            if obj and obj.Parent then
+                obj.Enabled = original
+            end
+        end)
+    end
+
+    if ratoBillboard then
+        pcall(function()
+            ratoBillboard:Destroy()
+        end)
+    end
+
+    for part, original in pairs(originalCollision) do
+        pcall(function()
+            if part and part.Parent then
+                part.CanCollide = original
+            end
+        end)
+    end
+
+    local character = LocalPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+    if humanoid then
+        humanoid.WalkSpeed = 16
+    end
+
+    local old = PlayerGui:FindFirstChild("BiazinhawGUI")
+    if old then
+        old:Destroy()
+    end
+
+    _G.BIAZINHAW_CLEANUP = nil
+end
+
+_G.BIAZINHAW_CLEANUP = cleanup
+
+local old = PlayerGui:FindFirstChild("BiazinhawGUI")
+if old then
+    old:Destroy()
+end
+
+--========================================================
+-- CONFIGURACOES
+--========================================================
+
+local ESP_ENABLED = true
+local ESP_PLAYERS_ENABLED = false
+local INFINITE_JUMP_ENABLED = false
+local NOCLIP_ENABLED = false
+local KEY_FINDER_ENABLED = false
+local SPEED_ENABLED = false
+
+local INSTANT_SEARCH = true
+local CUSTOM_SPEED = 30
+
+local ESP_COLOR = Color3.fromRGB(255, 100, 170)
+local GOLD_COLOR = Color3.fromRGB(255, 215, 0)
+
+local MAX_FINDER_DISTANCE = 1000
+local INTERACT_COOLDOWN = 1.5
+
+local lastInteraction = {}
+
+--========================================================
+-- PALETA
+--========================================================
+
+local PINK_LIGHT = Color3.fromRGB(255, 242, 249)
+local PINK_PANEL = Color3.fromRGB(255, 225, 239)
+local PINK_BUTTON = Color3.fromRGB(255, 205, 226)
+local PINK_ACTIVE = Color3.fromRGB(255, 145, 195)
+local PINK_DARK = Color3.fromRGB(170, 65, 115)
+local PINK_TEXT = Color3.fromRGB(125, 45, 85)
+local WHITE = Color3.fromRGB(255, 255, 255)
+
+--========================================================
+-- INTERFACE
+--========================================================
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "BiazinhawGUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.DisplayOrder = 50
+ScreenGui.Parent = PlayerGui
+
+local Intro = Instance.new("Frame")
+Intro.Name = "BiazinHawIntro"
+Intro.Size = UDim2.fromScale(1, 1)
+Intro.BackgroundColor3 = PINK_PANEL
+Intro.BorderSizePixel = 0
+Intro.ZIndex = 100
+Intro.Parent = ScreenGui
+
+local IntroGradient = Instance.new("UIGradient")
+IntroGradient.Color = ColorSequence.new({
+    ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 225, 241)),
+    ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 190, 220)),
+    ColorSequenceKeypoint.new(1, Color3.fromRGB(255, 230, 245))
+})
+IntroGradient.Rotation = 45
+IntroGradient.Parent = Intro
+
+local IntroTitle = Instance.new("TextLabel")
+IntroTitle.Name = "IntroTitle"
+IntroTitle.Size = UDim2.new(0.9, 0, 0, 75)
+IntroTitle.Position = UDim2.new(0.05, 0, 0.30, 0)
+IntroTitle.BackgroundTransparency = 1
+IntroTitle.Text = "BIAZINHAW LINDA 👑"
+IntroTitle.TextColor3 = Color3.fromRGB(175, 55, 115)
+IntroTitle.TextScaled = true
+IntroTitle.Font = Enum.Font.GothamBlack
+IntroTitle.ZIndex = 101
+IntroTitle.Parent = Intro
+
+local IntroTitleConstraint = Instance.new("UITextSizeConstraint")
+IntroTitleConstraint.MaxTextSize = 38
+IntroTitleConstraint.MinTextSize = 18
+IntroTitleConstraint.Parent = IntroTitle
+
+local IntroSubtitle = Instance.new("TextLabel")
+IntroSubtitle.Name = "IntroSubtitle"
+IntroSubtitle.Size = UDim2.new(0.9, 0, 0, 45)
+IntroSubtitle.Position = UDim2.new(0.05, 0, 0.43, 0)
+IntroSubtitle.BackgroundTransparency = 1
+IntroSubtitle.Text = "Seu mundinho rosa comecou! 💗"
+IntroSubtitle.TextColor3 = Color3.fromRGB(160, 65, 110)
+IntroSubtitle.TextScaled = true
+IntroSubtitle.Font = Enum.Font.GothamMedium
+IntroSubtitle.ZIndex = 101
+IntroSubtitle.Parent = Intro
+
+local IntroSubtitleConstraint = Instance.new("UITextSizeConstraint")
+IntroSubtitleConstraint.MaxTextSize = 22
+IntroSubtitleConstraint.MinTextSize = 12
+IntroSubtitleConstraint.Parent = IntroSubtitle
+
+local EnterButton = Instance.new("TextButton")
+EnterButton.Name = "EnterButton"
+EnterButton.Size = UDim2.new(0.65, 0, 0, 52)
+EnterButton.Position = UDim2.new(0.175, 0, 0.58, 0)
+EnterButton.BackgroundColor3 = Color3.fromRGB(255, 120, 180)
+EnterButton.Text = "ENTRAR 💕"
+EnterButton.TextColor3 = WHITE
+EnterButton.TextScaled = true
+EnterButton.Font = Enum.Font.GothamBold
+EnterButton.ZIndex = 101
+EnterButton.Active = true
+EnterButton.Selectable = true
+EnterButton.Visible = true
+EnterButton.Parent = Intro
+
+local EnterCorner = Instance.new("UICorner")
+EnterCorner.CornerRadius = UDim.new(0, 18)
+EnterCorner.Parent = EnterButton
+
+local EnterStroke = Instance.new("UIStroke")
+EnterStroke.Color = WHITE
+EnterStroke.Thickness = 2
+EnterStroke.Parent = EnterButton
+
+local EnterConstraint = Instance.new("UITextSizeConstraint")
+EnterConstraint.MaxTextSize = 23
+EnterConstraint.MinTextSize = 14
+EnterConstraint.Parent = EnterButton
+
+local introClosed = false
+
+local function closeIntro()
+    if introClosed or not running then
+        return
+    end
+
+    introClosed = true
+    EnterButton.Text = "BEM-VINDA! 💗"
+
+    local fadeInfo = TweenInfo.new(
+        0.6,
+        Enum.EasingStyle.Quad,
+        Enum.EasingDirection.Out
+    )
+
+    for _, object in ipairs(Intro:GetDescendants()) do
+        if object:IsA("TextLabel") or object:IsA("TextButton") then
+            TweenService:Create(object, fadeInfo, {
+                TextTransparency = 1,
+                BackgroundTransparency = 1
+            }):Play()
+        elseif object:IsA("UIStroke") then
+            TweenService:Create(object, fadeInfo, {
+                Transparency = 1
+            }):Play()
+        end
+    end
+
+    TweenService:Create(Intro, fadeInfo, {
+        BackgroundTransparency = 1
+    }):Play()
+
+    task.wait(0.65)
+
+    if Intro and Intro.Parent then
+        Intro:Destroy()
+    end
+end
+
+connect(EnterButton.Activated, closeIntro)
+
+connect(UserInputService.InputBegan, function(input, gameProcessed)
+    if not running or introClosed or gameProcessed then
+        return
+    end
+
+    if UserInputService:GetFocusedTextBox() then
+        return
+    end
+
+    if input.KeyCode == Enum.KeyCode.Return
+    or input.KeyCode == Enum.KeyCode.KeypadEnter then
+        closeIntro()
+    end
+end)
+
+--========================================================
+-- PAINEL E TAMANHO
+--========================================================
+
+local RainbowBorderFrame = Instance.new("Frame")
+RainbowBorderFrame.Name = "RainbowBorderFrame"
+RainbowBorderFrame.AnchorPoint = Vector2.new(0.5, 0.5)
+RainbowBorderFrame.Size = UDim2.fromOffset(272, 426)
+RainbowBorderFrame.Position = UDim2.fromScale(0.5, 0.5)
+RainbowBorderFrame.BackgroundColor3 = PINK_ACTIVE
+RainbowBorderFrame.BorderSizePixel = 0
+RainbowBorderFrame.Visible = true
+RainbowBorderFrame.Parent = ScreenGui
+
+local HubScale = Instance.new("UIScale")
+HubScale.Name = "HubScale"
+HubScale.Scale = 0.85
+HubScale.Parent = RainbowBorderFrame
+
+local MIN_SCALE = 0.3
+local MAX_SCALE = 1
+local SCALE_STEP = 0.1
+
+local function changeHubSize(amount)
+    HubScale.Scale = math.clamp(
+        HubScale.Scale + amount,
+        MIN_SCALE,
+        MAX_SCALE
+    )
+end
+
+local BorderCorner = Instance.new("UICorner")
+BorderCorner.CornerRadius = UDim.new(0, 20)
+BorderCorner.Parent = RainbowBorderFrame
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(1, -6, 1, -6)
+MainFrame.Position = UDim2.fromOffset(3, 3)
+MainFrame.BackgroundColor3 = PINK_LIGHT
+MainFrame.BorderSizePixel = 0
+MainFrame.Parent = RainbowBorderFrame
+
+local MainCorner = Instance.new("UICorner")
+MainCorner.CornerRadius = UDim.new(0, 17)
+MainCorner.Parent = MainFrame
+
+local MainStroke = Instance.new("UIStroke")
+MainStroke.Color = WHITE
+MainStroke.Thickness = 2
+MainStroke.Parent = MainFrame
+
+--========================================================
+-- FUNCOES DE INTERFACE
+--========================================================
+
+local function makeLabel(parent, name, text, size, position)
+    local label = Instance.new("TextLabel")
+    label.Name = name
+    label.Size = size
+    label.Position = position
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = PINK_TEXT
+    label.TextSize = 13
+    label.Font = Enum.Font.GothamBold
+    label.Parent = parent
+    return label
+end
+
+local function makeButton(name, text, y)
+    local button = Instance.new("TextButton")
+    button.Name = name
+    button.Size = UDim2.fromOffset(232, 37)
+    button.Position = UDim2.new(0.5, -116, 0, y)
+    button.BackgroundColor3 = PINK_BUTTON
+    button.Text = text .. ": OFF"
+    button.TextColor3 = PINK_TEXT
+    button.TextSize = 12
+    button.Font = Enum.Font.GothamBold
+    button.AutoButtonColor = true
+    button.Parent = MainFrame
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 13)
+    corner.Parent = button
+
+    local stroke = Instance.new("UIStroke")
+    stroke.Color = WHITE
+    stroke.Thickness = 1.5
+    stroke.Parent = button
+
+    return button
+end
+
+--========================================================
+-- TITULO E MINIMIZAR
+--========================================================
+
+local Title = makeLabel(
+    MainFrame,
+    "Title",
+    "BIAZINHAW 👑",
+    UDim2.new(1, -130, 0, 40),
+    UDim2.fromOffset(0, 0)
+)
+
+Title.BackgroundTransparency = 0
+Title.BackgroundColor3 = PINK_PANEL
+Title.TextColor3 = Color3.fromRGB(190, 65, 125)
+Title.TextSize = 18
+Title.Active = true
+
+local TitleCorner = Instance.new("UICorner")
+TitleCorner.CornerRadius = UDim.new(0, 14)
+TitleCorner.Parent = Title
+
+local MinimizeButton = Instance.new("TextButton")
+MinimizeButton.Name = "MinimizeButton"
+MinimizeButton.Size = UDim2.fromOffset(25, 25)
+MinimizeButton.Position = UDim2.new(1, -32, 0, 7)
+MinimizeButton.BackgroundColor3 = PINK_ACTIVE
+MinimizeButton.Text = "—"
+MinimizeButton.TextColor3 = WHITE
+MinimizeButton.TextSize = 17
+MinimizeButton.Font = Enum.Font.GothamBold
+MinimizeButton.Parent = MainFrame
+
+local MinCorner = Instance.new("UICorner")
+MinCorner.CornerRadius = UDim.new(1, 0)
+MinCorner.Parent = MinimizeButton
+
+local function createSizeButton(name, text, position)
+    local button = Instance.new("TextButton")
+    button.Name = name
+    button.Size = UDim2.fromOffset(25, 25)
+    button.Position = position
+    button.BackgroundColor3 = PINK_ACTIVE
+    button.Text = text
+    button.TextColor3 = WHITE
+    button.TextSize = 17
+    button.Font = Enum.Font.GothamBold
+    button.Parent = MainFrame
+
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(1, 0)
+    corner.Parent = button
+
+    return button
+end
+
+local DecreaseButton = createSizeButton(
+    "DecreaseSize",
+    "−",
+    UDim2.new(1, -96, 0, 7)
+)
+
+local IncreaseButton = createSizeButton(
+    "IncreaseSize",
+    "+",
+    UDim2.new(1, -66, 0, 7)
+)
+
+connect(DecreaseButton.Activated, function()
+    changeHubSize(-SCALE_STEP)
+end)
+
+connect(IncreaseButton.Activated, function()
+    changeHubSize(SCALE_STEP)
+end)
+
+--========================================================
+-- BOTOES
+--========================================================
+
+local ToggleButton = makeButton("MonsterESP", "ESP MONSTROS [1]", 50)
+local PlayersESPButton = makeButton("PlayersESP", "ESP JOGADORES [2]", 93)
+local InfJumpButton = makeButton("InfJump", "PULO INFINITO [3]", 136)
+local NoClipButton = makeButton("NoClip", "NOCLIP [4]", 179)
+local KeyFinderButton = makeButton("KeyFinder", "KEY FINDER [5]", 222)
+local SpeedButton = makeButton("SpeedButton", "VELOCIDADE [6]", 265)
+
+--========================================================
+-- VELOCIDADE
+--========================================================
+
+local SpeedFrame = Instance.new("Frame")
+SpeedFrame.Name = "SpeedFrame"
+SpeedFrame.Size = UDim2.fromOffset(232, 40)
+SpeedFrame.Position = UDim2.new(0.5, -116, 0, 310)
+SpeedFrame.BackgroundColor3 = PINK_PANEL
+SpeedFrame.Parent = MainFrame
+
+local SpeedCorner = Instance.new("UICorner")
+SpeedCorner.CornerRadius = UDim.new(0, 13)
+SpeedCorner.Parent = SpeedFrame
+
+local SpeedStroke = Instance.new("UIStroke")
+SpeedStroke.Color = WHITE
+SpeedStroke.Thickness = 1.5
+SpeedStroke.Parent = SpeedFrame
+
+makeLabel(
+    SpeedFrame,
+    "SpeedLabel",
+    "Velocidade [1-100]:",
+    UDim2.fromOffset(135, 40),
+    UDim2.fromOffset(8, 0)
+).TextXAlignment = Enum.TextXAlignment.Left
+
+local SpeedInput = Instance.new("TextBox")
+SpeedInput.Name = "SpeedInput"
+SpeedInput.Size = UDim2.fromOffset(75, 26)
+SpeedInput.Position = UDim2.new(1, -84, 0.5, -13)
+SpeedInput.BackgroundColor3 = PINK_LIGHT
+SpeedInput.Text = tostring(CUSTOM_SPEED)
+SpeedInput.TextColor3 = PINK_TEXT
+SpeedInput.TextSize = 14
+SpeedInput.Font = Enum.Font.GothamBold
+SpeedInput.ClearTextOnFocus = false
+SpeedInput.Parent = SpeedFrame
+
+local SpeedInputCorner = Instance.new("UICorner")
+SpeedInputCorner.CornerRadius = UDim.new(0, 9)
+SpeedInputCorner.Parent = SpeedInput
+
+local SpeedInputStroke = Instance.new("UIStroke")
+SpeedInputStroke.Color = Color3.fromRGB(255, 180, 215)
+SpeedInputStroke.Thickness = 1
+SpeedInputStroke.Parent = SpeedInput
+
+--========================================================
+-- RODAPE
+--========================================================
+
+local Footer = makeLabel(
+    MainFrame,
+    "Footer",
+    "♡ 1-6 | BIAZINHAW LINDA 👑 ♡",
+    UDim2.new(1, 0, 0, 25),
+    UDim2.new(0, 0, 1, -27)
+)
+
+Footer.TextColor3 = PINK_DARK
+Footer.TextSize = 11
+
+--========================================================
+-- COROA
+--========================================================
+
+local CrownButton = Instance.new("TextButton")
+CrownButton.Name = "CrownButton"
+CrownButton.Size = UDim2.fromOffset(58, 58)
+CrownButton.Position = UDim2.new(0.05, 0, 0.15, 0)
+CrownButton.BackgroundColor3 = PINK_PANEL
+CrownButton.Text = "👑"
+CrownButton.TextSize = 30
+CrownButton.Visible = false
+CrownButton.Active = true
+CrownButton.Parent = ScreenGui
+
+local CrownCorner = Instance.new("UICorner")
+CrownCorner.CornerRadius = UDim.new(1, 0)
+CrownCorner.Parent = CrownButton
+
+local CrownStroke = Instance.new("UIStroke")
+CrownStroke.Color = Color3.fromRGB(255, 190, 220)
+CrownStroke.Thickness = 3
+CrownStroke.Parent = CrownButton
+
+--========================================================
+-- ARRASTE
+--========================================================
+
+local function makeDraggable(guiObject)
+    local dragging = false
+    local dragStart
+    local startPosition
+
+    connect(guiObject.InputBegan, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPosition = RainbowBorderFrame.Position
+        end
+    end)
+
+    connect(UserInputService.InputChanged, function(input)
+        if not dragging then
+            return
+        end
+
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+            local delta = input.Position - dragStart
+
+            RainbowBorderFrame.Position = UDim2.new(
+                startPosition.X.Scale,
+                startPosition.X.Offset + delta.X,
+                startPosition.Y.Scale,
+                startPosition.Y.Offset + delta.Y
+            )
+        end
+    end)
+
+    connect(UserInputService.InputEnded, function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+end
+
+makeDraggable(Title)
+
+local function minimizeHub()
+    RainbowBorderFrame.Visible = false
+    CrownButton.Visible = true
+end
+
+local function restoreHub()
+    RainbowBorderFrame.Visible = true
+    CrownButton.Visible = false
+end
+
+connect(MinimizeButton.Activated, minimizeHub)
+connect(CrownButton.Activated, restoreHub)
+
+--========================================================
+-- ESP NATIVO
+--========================================================
+
+local function removeHighlight(instance)
+    local h = highlights[instance]
+
+    if h then
+        h:Destroy()
+        highlights[instance] = nil
+    end
+end
+
+local function createHighlight(instance, color, name, outlineColor)
+    if not instance or not instance.Parent then
+        return
+    end
+
+    outlineColor = outlineColor or color
+
+    if highlights[instance] then
+        highlights[instance].FillColor = color
+        highlights[instance].OutlineColor = outlineColor
+        highlights[instance].Enabled = true
+        highlights[instance].Name = name
+        return highlights[instance]
+    end
+
+    local h = Instance.new("Highlight")
+    h.Name = name
+    h.Adornee = instance
+    h.FillColor = color
+    h.FillTransparency = 0.65
+    h.OutlineColor = outlineColor
+    h.OutlineTransparency = 0
+    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    h.Parent = ScreenGui
+
+    highlights[instance] = h
+    return h
+end
+
+local function isPlayerCharacter(model)
+    return Players:GetPlayerFromCharacter(model) ~= nil
+end
+
+local function isMonster(model)
+    if not model:IsA("Model") then
+        return false
+    end
+
+    if model.Name == "Mickey" then
+        return false
+    end
+
+    if model == LocalPlayer.Character then
+        return false
+    end
+
+    if LocalPlayer.Character and model:IsDescendantOf(LocalPlayer.Character) then
+        return false
+    end
+
+    if isPlayerCharacter(model) then
+        return false
+    end
+
+    if model:FindFirstAncestorOfClass("Tool") then
+        return false
+    end
+
+    return model:FindFirstChildOfClass("Humanoid") ~= nil
+end
+
+local function isInteractable(instance)
+    if not (instance:IsA("Model") or instance:IsA("BasePart")) then
+        return false
+    end
+
+    if LocalPlayer.Character and instance:IsDescendantOf(LocalPlayer.Character) then
+        return false
+    end
+
+    local prompt = instance:FindFirstChildWhichIsA("ProximityPrompt", true)
+    local detector = instance:FindFirstChildWhichIsA("ClickDetector", true)
+
+    if not prompt and not detector then
+        return false
+    end
+
+    local name = instance.Name:lower()
+
+    if name:find("closet") or name:find("armario")
+    or name:find("door") or name:find("puerta")
+    or name:find("gate") then
+        return false
+    end
+
+    return true
+end
+
+local function getRoot(instance)
+    if instance:IsA("BasePart") then
+        return instance
+    end
+
+    if instance:IsA("Model") then
+        return instance.PrimaryPart
+            or instance:FindFirstChild("HumanoidRootPart")
+            or instance:FindFirstChild("Head")
+            or instance:FindFirstChildWhichIsA("BasePart")
+    end
+
+    return nil
+end
+
+--========================================================
+-- NOVO: OBJETOS JA PESQUISADOS
+--========================================================
+
+local function isAlreadyHidden(instance)
+    if not instance then
+        return false
+    end
+
+    for target in pairs(hiddenTargets) do
+        if target and target.Parent then
+            if instance == target
+            or instance:IsDescendantOf(target)
+            or target:IsDescendantOf(instance) then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local function getInteractionTarget(prompt)
+    if not prompt or not prompt.Parent then
+        return nil
+    end
+
+    local model = prompt:FindFirstAncestorOfClass("Model")
+
+    if model
+    and model ~= LocalPlayer.Character
+    and not (LocalPlayer.Character and model:IsDescendantOf(LocalPlayer.Character)) then
+        return model
+    end
+
+    local part = prompt:FindFirstAncestorWhichIsA("BasePart")
+
+    if part
+    and not (LocalPlayer.Character and part:IsDescendantOf(LocalPlayer.Character)) then
+        return part
+    end
+
+    return nil
+end
+
+local function hideInteractionTarget(prompt)
+    if not running or not prompt or not prompt.Parent then
+        return
+    end
+
+    local target = getInteractionTarget(prompt)
+
+    if not target or isAlreadyHidden(target) then
+        return
+    end
+
+    hiddenTargets[target] = true
+
+    local function hideObject(obj)
+        if obj:IsA("BasePart") then
+            if originalLocalTransparency[obj] == nil then
+                originalLocalTransparency[obj] = obj.LocalTransparencyModifier
+            end
+
+            obj.LocalTransparencyModifier = 1
+
+        elseif obj:IsA("Decal") or obj:IsA("Texture") then
+            if originalTransparency[obj] == nil then
+                originalTransparency[obj] = obj.Transparency
+            end
+
+            obj.Transparency = 1
+
+        elseif obj:IsA("ParticleEmitter")
+        or obj:IsA("Trail")
+        or obj:IsA("Beam")
+        or obj:IsA("BillboardGui")
+        or obj:IsA("SurfaceGui")
+        or obj:IsA("ProximityPrompt") then
+
+            if originalEnabled[obj] == nil then
+                originalEnabled[obj] = obj.Enabled
+            end
+
+            obj.Enabled = false
+        end
+    end
+
+    hideObject(target)
+
+    for _, obj in ipairs(target:GetDescendants()) do
+        hideObject(obj)
+    end
+
+    -- Retira os destaques do objeto e de suas partes
+    for instance in pairs(highlights) do
+        if instance == target
+        or instance:IsDescendantOf(target)
+        or target:IsDescendantOf(instance) then
+            removeHighlight(instance)
+        end
+    end
+
+    print("[BIAZINHAW] Objeto pesquisado ocultado da sua tela.")
+end
+
+--========================================================
+-- ESP ESPECIAL DO RATO MICKEY
+--========================================================
+
+local function clearRatoESP()
+    if ratoAtual then
+        removeHighlight(ratoAtual)
+    end
+
+    if ratoBillboard then
+        ratoBillboard:Destroy()
+    end
+
+    ratoAtual = nil
+    ratoBillboard = nil
+    ratoLabel = nil
+end
+
+local function updateRatoESP(playerRoot)
+    if not ESP_ENABLED then
+        clearRatoESP()
+        return
+    end
+
+    local rato = Workspace:FindFirstChild("Mickey", true)
+
+    if not rato or not rato:IsA("Model") then
+        clearRatoESP()
+        return
+    end
+
+    if rato == LocalPlayer.Character
+    or (LocalPlayer.Character and rato:IsDescendantOf(LocalPlayer.Character))
+    or isPlayerCharacter(rato) then
+        clearRatoESP()
+        return
+    end
+
+    if rato ~= ratoAtual then
+        clearRatoESP()
+        ratoAtual = rato
+    end
+
+    createHighlight(
+        rato,
+        Color3.fromRGB(255, 0, 0),
+        "BiaRatoESP",
+        Color3.fromRGB(255, 220, 0)
+    )
+
+    local alvo = getRoot(rato)
+
+    if not alvo then
+        if ratoBillboard then
+            ratoBillboard:Destroy()
+            ratoBillboard = nil
+            ratoLabel = nil
+        end
+        return
+    end
+
+    if not ratoBillboard then
+        ratoBillboard = Instance.new("BillboardGui")
+        ratoBillboard.Name = "BiaRatoDistancia"
+        ratoBillboard.Size = UDim2.fromOffset(180, 35)
+        ratoBillboard.StudsOffset = Vector3.new(0, 5, 0)
+        ratoBillboard.AlwaysOnTop = true
+        ratoBillboard.Adornee = alvo
+        ratoBillboard.Parent = ScreenGui
+
+        ratoLabel = Instance.new("TextLabel")
+        ratoLabel.Size = UDim2.fromScale(1, 1)
+        ratoLabel.BackgroundTransparency = 1
+        ratoLabel.TextColor3 = Color3.new(1, 0.2, 0.2)
+        ratoLabel.TextStrokeTransparency = 0
+        ratoLabel.TextScaled = true
+        ratoLabel.Font = Enum.Font.GothamBold
+        ratoLabel.Parent = ratoBillboard
+    else
+        ratoBillboard.Adornee = alvo
+    end
+
+    if playerRoot and ratoLabel then
+        local distancia = (playerRoot.Position - alvo.Position).Magnitude
+        ratoLabel.Text = "RATO | " .. math.floor(distancia) .. " studs"
+    end
+end
+
+--========================================================
+-- ESP DAS CHAVES
+--========================================================
+
+local function getKeyTarget(sound)
+    local parent = sound.Parent
+
+    if not parent then
+        return nil
+    end
+
+    if parent:IsA("Model") or parent:IsA("BasePart") then
+        return parent
+    end
+
+    local model = parent:FindFirstAncestorOfClass("Model")
+
+    if model then
+        return model
+    end
+
+    return parent:FindFirstAncestorWhichIsA("BasePart")
+end
+
+local function scanKeySounds()
+    if not KEY_FINDER_ENABLED then
+        return
+    end
+
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("Sound") and obj.Name == "KeysPickup" then
+            local target = getKeyTarget(obj)
+
+            if target and target.Parent and not isAlreadyHidden(target) then
+                createHighlight(
+                    target,
+                    GOLD_COLOR,
+                    "BiaKeyFinder"
+                )
+
+                target:SetAttribute("BiaInteractable", true)
+            end
+        end
+    end
+end
+
+--========================================================
+-- INSTANT PROMPT - SEARCH
+--========================================================
+
+local function watchSearchPrompt(prompt)
+    if not prompt
+    or not prompt:IsA("ProximityPrompt")
+    or prompt.ActionText ~= "Search"
+    or watchedPrompts[prompt] then
+        return
+    end
+
+    watchedPrompts[prompt] = true
+
+    -- Quando a pesquisa for realmente concluida,
+    -- oculta o objeto apenas no cliente.
+    connect(prompt.Triggered, function()
+        task.defer(function()
+            if running then
+                hideInteractionTarget(prompt)
+            end
+        end)
+    end)
+end
+
+local function applyInstantPrompt(prompt)
+    if not INSTANT_SEARCH then
+        return
+    end
+
+    if prompt
+    and prompt:IsA("ProximityPrompt")
+    and prompt.ActionText == "Search" then
+        prompt.HoldDuration = 0
+        watchSearchPrompt(prompt)
+    end
+end
+
+local function accelerateSearch()
+    if not INSTANT_SEARCH then
+        return
+    end
+
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj:IsA("ProximityPrompt") then
+            applyInstantPrompt(obj)
+        end
+    end
+end
+
+connect(Workspace.DescendantAdded, function(obj)
+    if obj:IsA("ProximityPrompt") then
+        task.defer(function()
+            if running and obj.Parent then
+                applyInstantPrompt(obj)
+            end
+        end)
+    end
+end)
+
+--========================================================
+-- ESTADO DOS BOTOES
+--========================================================
+
+local function updateButton(button, title, enabled)
+    button.Text = title .. (enabled and ": ON" or ": OFF")
+
+    button.BackgroundColor3 = enabled
+        and PINK_ACTIVE
+        or PINK_BUTTON
+
+    button.TextColor3 = PINK_TEXT
+end
+
+local function toggleMonsterESP()
+    ESP_ENABLED = not ESP_ENABLED
+    updateButton(ToggleButton, "ESP MONSTROS [1]", ESP_ENABLED)
+
+    if not ESP_ENABLED then
+        clearRatoESP()
+    end
+end
+
+local function togglePlayersESP()
+    ESP_PLAYERS_ENABLED = not ESP_PLAYERS_ENABLED
+    updateButton(PlayersESPButton, "ESP JOGADORES [2]", ESP_PLAYERS_ENABLED)
+end
+
+local function toggleInfiniteJump()
+    INFINITE_JUMP_ENABLED = not INFINITE_JUMP_ENABLED
+    updateButton(InfJumpButton, "PULO INFINITO [3]", INFINITE_JUMP_ENABLED)
+end
+
+local function toggleNoclip()
+    NOCLIP_ENABLED = not NOCLIP_ENABLED
+    updateButton(NoClipButton, "NOCLIP [4]", NOCLIP_ENABLED)
+
+    if not NOCLIP_ENABLED then
+        for part, original in pairs(originalCollision) do
+            if part and part.Parent then
+                part.CanCollide = original
+            end
+        end
+
+        table.clear(originalCollision)
+    end
+end
+
+local function toggleKeyFinder()
+    KEY_FINDER_ENABLED = not KEY_FINDER_ENABLED
+    updateButton(KeyFinderButton, "KEY FINDER [5]", KEY_FINDER_ENABLED)
+
+    if not KEY_FINDER_ENABLED then
+        for instance in pairs(highlights) do
+            if instance and instance.Parent
+            and instance:GetAttribute("BiaInteractable") then
+                removeHighlight(instance)
+                instance:SetAttribute("BiaInteractable", nil)
+            end
+        end
+    end
+end
+
+local function toggleSpeed()
+    SPEED_ENABLED = not SPEED_ENABLED
+    updateButton(SpeedButton, "VELOCIDADE [6]", SPEED_ENABLED)
+
+    if not SPEED_ENABLED then
+        local character = LocalPlayer.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+        if humanoid then
+            humanoid.WalkSpeed = 16
+        end
+    end
+end
+
+--========================================================
+-- CLIQUES DOS BOTOES
+--========================================================
+
+connect(ToggleButton.Activated, toggleMonsterESP)
+connect(PlayersESPButton.Activated, togglePlayersESP)
+connect(InfJumpButton.Activated, toggleInfiniteJump)
+connect(NoClipButton.Activated, toggleNoclip)
+connect(KeyFinderButton.Activated, toggleKeyFinder)
+connect(SpeedButton.Activated, toggleSpeed)
+
+connect(SpeedInput.FocusLost, function()
+    local value = tonumber(SpeedInput.Text)
+
+    if not value then
+        SpeedInput.Text = tostring(CUSTOM_SPEED)
+        return
+    end
+
+    CUSTOM_SPEED = math.clamp(value, 1, 100)
+    SpeedInput.Text = tostring(CUSTOM_SPEED)
+end)
+
+updateButton(ToggleButton, "ESP MONSTROS [1]", ESP_ENABLED)
+updateButton(PlayersESPButton, "ESP JOGADORES [2]", ESP_PLAYERS_ENABLED)
+updateButton(InfJumpButton, "PULO INFINITO [3]", INFINITE_JUMP_ENABLED)
+updateButton(NoClipButton, "NOCLIP [4]", NOCLIP_ENABLED)
+updateButton(KeyFinderButton, "KEY FINDER [5]", KEY_FINDER_ENABLED)
+updateButton(SpeedButton, "VELOCIDADE [6]", SPEED_ENABLED)
+
+--========================================================
+-- TECLAS NUMERICAS 1 A 6
+--========================================================
+
+connect(UserInputService.InputBegan, function(input, gameProcessed)
+    if not running then
+        return
+    end
+
+    if UserInputService:GetFocusedTextBox() then
+        return
+    end
+
+    local key = input.KeyCode
+
+    if key == Enum.KeyCode.One or key == Enum.KeyCode.KeypadOne then
+        toggleMonsterESP()
+
+    elseif key == Enum.KeyCode.Two or key == Enum.KeyCode.KeypadTwo then
+        togglePlayersESP()
+
+    elseif key == Enum.KeyCode.Three or key == Enum.KeyCode.KeypadThree then
+        toggleInfiniteJump()
+
+    elseif key == Enum.KeyCode.Four or key == Enum.KeyCode.KeypadFour then
+        toggleNoclip()
+
+    elseif key == Enum.KeyCode.Five or key == Enum.KeyCode.KeypadFive then
+        toggleKeyFinder()
+
+    elseif key == Enum.KeyCode.Six or key == Enum.KeyCode.KeypadSix then
+        toggleSpeed()
+    end
+end)
+
+--========================================================
+-- PULO INFINITO
+--========================================================
+
+connect(UserInputService.JumpRequest, function()
+    if not running or not INFINITE_JUMP_ENABLED then
+        return
+    end
+
+    local character = LocalPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+    if humanoid and humanoid.Health > 0 then
+        humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+    end
+end)
+
+--========================================================
+-- NOCLIP
+--========================================================
+
+connect(RunService.Stepped, function()
+    if not running or not NOCLIP_ENABLED then
+        return
+    end
+
+    local character = LocalPlayer.Character
+    if not character then
+        return
+    end
+
+    for _, part in ipairs(character:GetDescendants()) do
+        if part:IsA("BasePart") then
+            if originalCollision[part] == nil then
+                originalCollision[part] = part.CanCollide
+            end
+
+            part.CanCollide = false
+        end
+    end
+end)
+
+--========================================================
+-- VELOCIDADE
+--========================================================
+
+local function applySpeed()
+    if not SPEED_ENABLED then
+        return
+    end
+
+    local character = LocalPlayer.Character
+    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+
+    if humanoid and humanoid.Health > 0 then
+        if humanoid.WalkSpeed ~= CUSTOM_SPEED then
+            humanoid.WalkSpeed = CUSTOM_SPEED
+        end
+    end
+end
+
+--========================================================
+-- AUTO INTERACT
+--========================================================
+
+local function tryInteract(instance)
+    if isAlreadyHidden(instance) then
+        return
+    end
+
+    local character = LocalPlayer.Character
+    local root = character and character:FindFirstChild("HumanoidRootPart")
+
+    if not root then
+        return
+    end
+
+    local prompt = instance:FindFirstChildWhichIsA("ProximityPrompt", true)
+
+    if not prompt or not prompt.Enabled then
+        return
+    end
+
+    applyInstantPrompt(prompt)
+
+    local part = getRoot(instance)
+
+    if not part then
+        return
+    end
+
+    local distance = (root.Position - part.Position).Magnitude
+
+    if distance > prompt.MaxActivationDistance then
+        return
+    end
+
+    local now = os.clock()
+
+    if lastInteraction[prompt]
+    and now - lastInteraction[prompt] < INTERACT_COOLDOWN then
+        return
+    end
+
+    lastInteraction[prompt] = now
+
+    pcall(function()
+        prompt:InputHoldBegin()
+
+        task.delay(math.max(prompt.HoldDuration, 0.1), function()
+            if prompt and prompt.Parent then
+                pcall(function()
+                    prompt:InputHoldEnd()
+                end)
+            end
+        end)
+    end)
+end
+
+--========================================================
+-- SCANNER PRINCIPAL
+--========================================================
+
+local scanTimer = 0
+
+connect(RunService.Heartbeat, function(deltaTime)
+    if not running then
+        return
+    end
+
+    applySpeed()
+
+    scanTimer = scanTimer + deltaTime
+
+    if scanTimer < 0.35 then
+        return
+    end
+
+    scanTimer = 0
+
+    local character = LocalPlayer.Character
+    local playerRoot = character and character:FindFirstChild("HumanoidRootPart")
+
+    accelerateSearch()
+    updateRatoESP(playerRoot)
+
+    -- ESP DE JOGADORES
+    if ESP_PLAYERS_ENABLED then
+        for _, player in ipairs(Players:GetPlayers()) do
+            if player ~= LocalPlayer and player.Character then
+                if getRoot(player.Character) then
+                    createHighlight(
+                        player.Character,
+                        Color3.fromRGB(255, 120, 200),
+                        "BiaPlayerESP"
+                    )
+                end
+            end
+        end
+    end
+
+    -- ESP DAS CHAVES
+    if KEY_FINDER_ENABLED then
+        scanKeySounds()
+    end
+
+    -- MONSTROS E KEY FINDER
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if not running then
+            break
+        end
+
+        if isAlreadyHidden(obj) then
+            removeHighlight(obj)
+
+        elseif isMonster(obj) then
+            if ESP_ENABLED then
+                createHighlight(obj, ESP_COLOR, "BiaMonsterESP")
+            else
+                removeHighlight(obj)
+            end
+
+        elseif KEY_FINDER_ENABLED and isInteractable(obj) then
+            local part = getRoot(obj)
+
+            if part and playerRoot then
+                local distance = (playerRoot.Position - part.Position).Magnitude
+
+                if distance <= MAX_FINDER_DISTANCE then
+                    local hl = createHighlight(obj, GOLD_COLOR, "BiaKeyFinder")
+
+                    if hl then
+                        obj:SetAttribute("BiaInteractable", true)
+                    end
+
+                    tryInteract(obj)
+                end
+            end
+        end
+    end
+
+    -- LIMPEZA
+    for instance, highlight in pairs(highlights) do
+        if not instance or not instance.Parent then
+            removeHighlight(instance)
+
+        elseif isAlreadyHidden(instance) then
+            removeHighlight(instance)
+
+        elseif highlight.Name == "BiaPlayerESP" and not ESP_PLAYERS_ENABLED then
+            removeHighlight(instance)
+
+        elseif highlight.Name == "BiaMonsterESP" and not ESP_ENABLED then
+            removeHighlight(instance)
+
+        elseif highlight.Name == "BiaRatoESP" and not ESP_ENABLED then
+            removeHighlight(instance)
+
+        elseif highlight.Name == "BiaKeyFinder" and not KEY_FINDER_ENABLED then
+            removeHighlight(instance)
+        end
+    end
+end)
+
+--========================================================
+-- BORDA ANIMADA
+--========================================================
+
+connect(RunService.RenderStepped, function()
+    if running and RainbowBorderFrame.Visible then
+        local hue = 0.91 + math.sin(os.clock() * 1.2) * 0.025
+
+        RainbowBorderFrame.BackgroundColor3 =
+            Color3.fromHSV(hue, 0.48, 1)
+    end
+end)
+
+--========================================================
+-- INICIALIZACAO
+--========================================================
+
+accelerateSearch()
+
+print("[BIAZINHAW LINDA] Hub iniciado! 👑💗")
+print("[BIAZINHAW] Apresentacao inicial ativada.")
+print("[BIAZINHAW] PC: pressione ENTER para entrar.")
+print("[BIAZINHAW] Celular: toque em ENTRAR.")
+print("[BIAZINHAW] Tamanho inicial: 85%.")
+print("[BIAZINHAW] Teclas numericas 1 ate 6 configuradas.")
+print("[BIAZINHAW] ESP Mickey ativado junto com ESP monstros.")
+print("[BIAZINHAW] KeysPickup integrado ao Key Finder.")
+print("[BIAZINHAW] Instant Prompt Search ativado.")
+print("[BIAZINHAW] Objetos pesquisados serao ocultados localmente.")
+
+return
